@@ -4,7 +4,7 @@ Keep this file current: newest session first. It is the first thing a new sessio
 
 ## Session 2026-12-08 — job application assistant CLI (v0.4.0)
 
-Branch: `claude/job-application-assistant` (local commits; push was refused, see "Blocked").
+Branch: `claude/job-application-assistant`, pushed to GitHub (not merged into `main`; no pull request opened).
 
 ### What works (verified)
 
@@ -25,8 +25,7 @@ Branch: `claude/job-application-assistant` (local commits; push was refused, see
 
 ### Waiting on the candidate
 
-1. **Push access**: the Claude GitHub App cannot push to `georgermikhaiel/resume-application-assistant`.
-   Reconnect GitHub / install the app (claude.ai → connect GitHub), then push this branch.
+1. **Review and merge** the `claude/job-application-assistant` branch (or ask for a pull request).
 2. **Profile values** in `data/local/profile.json` / `preferences.json` (local only, not in Git):
    phone, postal code, Canada work authorization, willingness to relocate (Toronto/Montreal/Vancouver),
    which terms you are really available for (Winter 2027 is likely past most deadlines).
