@@ -161,3 +161,20 @@ export async function findPostings(company: string, title: string, location = ""
   ]));
   return found.filter((item) => item.score > 0.3).sort((a, b) => b.score - a.score).slice(0, 5);
 }
+
+// ---------------------------------------------------------------- scan employers' boards for openings
+export interface BoardListing { url: string; ref: SourceRef; company: string; title: string; location: string }
+
+/** Lists every open posting on one public board (title + location only; details are fetched on intake). */
+export async function listBoard(kind: "greenhouse" | "lever" | "ashby", slug: string): Promise<BoardListing[]> {
+  if (kind === "greenhouse") {
+    const data = await tryJson<{ jobs: Array<{ id: number; title: string; location?: { name: string }; company_name?: string }> }>(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`);
+    return (data?.jobs ?? []).map((job) => ({ url: `https://job-boards.greenhouse.io/${slug}/jobs/${job.id}`, ref: { kind, board: slug, jobId: String(job.id) }, company: job.company_name ?? slug, title: job.title, location: job.location?.name ?? "" }));
+  }
+  if (kind === "lever") {
+    const data = await tryJson<Array<{ id: string; text: string; hostedUrl: string; categories?: { location?: string } }>>(`https://api.lever.co/v0/postings/${slug}?mode=json`);
+    return (Array.isArray(data) ? data : []).map((job) => ({ url: job.hostedUrl, ref: { kind, site: slug, postingId: job.id }, company: slug, title: job.text, location: job.categories?.location ?? "" }));
+  }
+  const data = await tryJson<{ jobs: Array<{ id: string; title: string; location: string; jobUrl: string; isRemote?: boolean }> }>(`https://api.ashbyhq.com/posting-api/job-board/${slug}`);
+  return (data?.jobs ?? []).map((job) => ({ url: job.jobUrl, ref: { kind, org: slug, postingId: job.id }, company: slug, title: job.title, location: `${job.location}${job.isRemote ? " (Remote)" : ""}` }));
+}

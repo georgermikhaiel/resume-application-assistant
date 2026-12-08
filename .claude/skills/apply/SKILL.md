@@ -11,6 +11,12 @@ candidate for the values (do not fill unknowns yourself; leave them `null`).
 
 ## 1. Find and rank
 
+**Default: scan employers directly (no accounts, no connectors).** `npm run assist -- discover` scans the
+public job boards listed in `config/boards.json` for intern/co-op roles in the candidate's countries, saves
+new ones and ranks everything. Run it at the start of a session. To widen coverage, add employers' board
+names to `config/boards.json` (check a board exists: Greenhouse `boards-api.greenhouse.io/v1/boards/<name>/jobs`,
+Lever `api.lever.co/v0/postings/<name>`, Ashby `api.ashbyhq.com/posting-api/job-board/<name>`).
+
 **From Intern Insider alert emails (preferred, automatic).** If a Gmail connector is available, search the
 candidate's inbox for Intern Insider job-alert / digest emails (e.g. `from:interninsider.me newer_than:14d`).
 Reading the candidate's own email is not access to the Intern Insider site, but do **not** open the

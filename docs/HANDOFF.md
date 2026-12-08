@@ -2,6 +2,19 @@
 
 Keep this file current: newest session first. It is the first thing a new session reads.
 
+## Session 2026-12-08 (latest) — automatic discovery without Gmail
+
+- Candidate does not want to connect Gmail. Added `assist -- discover`: scans 40 employers' public
+  Greenhouse/Lever/Ashby boards (`config/boards.json`, public data) for intern/co-op roles in Canada, saves
+  new ones, ranks. Live run: 8,472 postings scanned → 17 Canadian student roles (Lyft, Stripe, Pinterest,
+  Databricks); PhD/Master's/high-school roles excluded.
+- Fixed a false "unpaid" blocker ("volunteer work" as past experience). 29 tests pass.
+- Tailored résumés built (in this container's data/local) for the top 7: Databricks SWE, Lyft Fullstack/
+  Backend/ML/Test Automation, Pinterest SWE, Stripe SWE.
+- Coverage is limited to the listed employers; Intern Insider's wider catalogue is only reachable through the
+  candidate (alerts via Gmail, or company + title given to `find`).
+- Still waiting on: phone, postal code, Canada work authorization, relocation, and the per-job answers.
+
 ## Session 2026-12-08 (later) — "connect Intern Insider"
 
 - Candidate asked for an Intern Insider connection. A direct account connection is not built: the site has no

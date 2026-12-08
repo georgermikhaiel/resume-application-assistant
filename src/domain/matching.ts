@@ -186,7 +186,7 @@ export function matchPosting(posting: JobPosting, facts: VerifiedFact[], prefs: 
   if (/security clearance|reliability status|secret clearance/i.test(posting.description)) flags.push({ severity: "check", text: "Posting mentions a security clearance." });
   const countryCode = /canada/i.test(posting.location) || inCountry ? "CA" : /\b(US|USA|United States)\b/.test(posting.location) ? "US" : undefined;
   if (countryCode && prefs.workAuthorization[countryCode] === null) flags.push({ severity: "check", text: `Your ${countryCode} work authorization is not recorded yet; the application will ask for it.` });
-  if (/\bunpaid\b|\bvolunteer\b/i.test(text) && prefs.requirePaid) flags.push({ severity: "blocker", text: "Posting appears to be unpaid." });
+  if (/\bunpaid\b|\bvolunteer (position|role|opportunity|internship)\b|\b(is|are) (a )?volunteer\b/i.test(text) && prefs.requirePaid) flags.push({ severity: "blocker", text: "Posting appears to be unpaid." });
 
   const score = role + skills + term + location;
   const blockers = flags.filter((flag) => flag.severity === "blocker").length;

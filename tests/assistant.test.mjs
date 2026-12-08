@@ -194,3 +194,10 @@ test("title matching prefers the asked-for title and city, and expands abbreviat
   assert.ok(titleScore("ML Engineer Intern", "Software Engineer Intern, Machine Learning") > titleScore("ML Engineer Intern", "Data Engineer Intern"));
   assert.ok(titleScore("Software Engineer Intern", "Senior Software Engineer") < titleScore("Software Engineer Intern", "Software Engineer Intern, Backend"), "intern vs non-intern is penalised");
 });
+
+test("'volunteer work' as past experience does not mark a role unpaid", () => {
+  const paid = matchPosting(posting({ description: "Experience through coursework, volunteer work, or internships." }), FACT_BANK, PREFS);
+  assert.ok(!paid.flags.some((flag) => /unpaid/.test(flag.text)));
+  const unpaid = matchPosting(posting({ description: "This is an unpaid internship." }), FACT_BANK, PREFS);
+  assert.ok(unpaid.flags.some((flag) => flag.severity === "blocker" && /unpaid/.test(flag.text)));
+});

@@ -10,7 +10,7 @@ import { validateResumeDraft, type PreviewMetrics } from "../domain/one-page-val
 import { approveAllClaims, generateDraft } from "../domain/resume-engine.js";
 import { diffResumes } from "../domain/resume-diff.js";
 import { FACT_BANK } from "../fixtures/profile.js";
-import { fetchPosting, findPostings } from "./ats.js";
+import { fetchPosting, findPostings, listBoard, type BoardListing } from "./ats.js";
 import { fillApplication, renderPdf, SubmitNotAttempted } from "./browser.js";
 import { renderResumeHtml } from "./resume-html.js";
 import { BLOCKED_SOURCE_REFERENCE_NOTE, classifyJobUrl, INTERN_INSIDER_REFUSAL } from "./source-policy.js";
@@ -87,6 +87,35 @@ async function find(flags: Flags): Promise<void> {
   }
   console.log(`Matched [${chosen.score.toFixed(2)}] ${chosen.title} — ${chosen.location} (${chosen.via})`);
   await intake([chosen.url], chosen.ref.kind === "greenhouse" ? { board: chosen.ref.board ?? "" } : {});
+}
+
+// ---------------------------------------------------------------- discover
+const CANADA = /canada|toronto|vancouver|montr[eé]al|ottawa|waterloo|calgary|edmonton|kitchener|winnipeg|halifax|victoria|\b(ON|BC|QC|AB|MB|SK|NS|NB)\b/i;
+const STUDENT_ROLE = /\b(intern|internship|co-?op)\b/i;
+
+/** Scans the employer boards in config/boards.json for student roles in your countries, saves new ones, then ranks. */
+async function discover(flags: Flags): Promise<void> {
+  const prefs = loadPreferences();
+  const boards = readJson<Record<string, unknown>>(str(flags, "boards") ?? join(ROOT, "config/boards.json"));
+  const lists = await Promise.all((["greenhouse", "lever", "ashby"] as const).flatMap((kind) => ((boards[kind] as string[] | undefined) ?? []).map((slug) => listBoard(kind, slug))));
+  const inCountry = (location: string) => prefs.countries.some((country) => location.toLowerCase().includes(country.toLowerCase())) || (prefs.countries.includes("Canada") && CANADA.test(location));
+  const excluded = (title: string) => prefs.excludeTitleWords.some((word) => new RegExp(`(?<![A-Za-z])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z])`, "i").test(title));
+  const matches: BoardListing[] = lists.flat().filter((job) => STUDENT_ROLE.test(job.title) && inCountry(job.location) && !excluded(job.title) && !/high school/i.test(job.title));
+  const known = new Set(listJobKeys());
+  let added = 0;
+  for (const job of matches) {
+    const key = job.ref.kind === "greenhouse" ? `greenhouse-${job.ref.board}-${job.ref.jobId}` : job.ref.kind === "lever" ? `lever-${job.ref.site}-${job.ref.postingId}` : job.ref.kind === "ashby" ? `ashby-${job.ref.org}-${job.ref.postingId}` : "";
+    if (known.has(key)) continue;
+    try {
+      const result = await fetchPosting(job.ref);
+      writeJson(join(jobDir(result.posting.id), "posting.json"), result.posting);
+      if (result.questions.length) writeJson(join(jobDir(result.posting.id), "questions.json"), result.questions);
+      added += 1;
+    } catch (error) { console.log(`  skipped ${job.company} — ${job.title}: ${error instanceof Error ? error.message : error}`); }
+  }
+  const scanned = lists.reduce((total, list) => total + list.length, 0);
+  console.log(`Scanned ${lists.length} employer boards (${scanned} open postings): ${matches.length} student roles in ${prefs.countries.join("/")}, ${added} new.\n`);
+  rank([]);
 }
 
 // ---------------------------------------------------------------- rank
@@ -305,6 +334,7 @@ function status(): void {
 const HELP = `Job application assistant (data in ${DATA})
   intake <employer URL> [--board b]       Save a posting from an employer job board (Greenhouse, Lever, Ashby)
   intake --text <file> --company --role   Save a posting from pasted text
+  discover                                Scan employer boards in config/boards.json for student roles, save new ones, rank
   find --company C --role R [--location L] Find the employer's own posting for a listing/alert and save it
   rank [jobKey...]                        Rank saved postings → data/local/shortlist.md
   tailor <jobKey>                         Build the tailored résumé PDF + tailoring.md (changes, gaps, input needed)
@@ -321,6 +351,7 @@ async function main(): Promise<void> {
   switch (command) {
     case "intake": return intake(positional, flags);
     case "find": return find(flags);
+    case "discover": return discover(flags);
     case "rank": return rank(positional);
     case "tailor": return tailor(positional);
     case "prepare": return prepare(positional, flags);
