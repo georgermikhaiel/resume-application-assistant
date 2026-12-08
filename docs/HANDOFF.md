@@ -2,6 +2,15 @@
 
 Keep this file current: newest session first. It is the first thing a new session reads.
 
+## Daily scheduled scan (set up 2026-12-08)
+
+- Scheduled task "Daily internship scan" (trig_01G3Xi1MExji4wjbDoEe2dwb), 06:47 America/Edmonton, fresh
+  session each run in the `resume-application-assistant` cloud environment, push notification on finish.
+  It runs init → discover → tailor (strong/possible) and summarizes; it never prepares, approves or submits,
+  and never opens interninsider.me. Test run 2026-12-08: OK (40 boards, 17 roles, 10 résumés).
+- Each run starts with an empty data/local, so profile values the candidate provides must also be recorded
+  here (not their phone or postal code: those stay out of Git; give them in the session that applies).
+
 ## Session 2026-12-08 (latest) — automatic discovery without Gmail
 
 - Candidate does not want to connect Gmail. Added `assist -- discover`: scans 40 employers' public
