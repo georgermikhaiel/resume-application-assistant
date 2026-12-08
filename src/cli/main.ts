@@ -126,10 +126,12 @@ function rank(positional: string[]): void {
   const keys = positional.length ? positional : listJobKeys();
   const postings = keys.map(loadPosting);
   const reports = rankPostings(postings, FACT_BANK, prefs);
-  const lines = [`# Shortlist — ${new Date().toISOString().slice(0, 10)}`, "", "Deterministic ranking from `npm run assist -- rank`. Score = role (35) + verified skills (30) + term (15) + location (10). Any ⛔ blocker sets the verdict to skip.", "", "| # | Verdict | Score | Job | Key |", "|---|---|---|---|---|"];
+  const lines = [`# Shortlist — ${new Date().toISOString().slice(0, 10)}`, "", "Deterministic ranking from `npm run assist -- rank`. Score = role (35) + verified skills (30) + term (15) + location (10). Any ⛔ blocker sets the verdict to skip.", "", "| # | Verdict | Score | Job | Posted | Key |", "|---|---|---|---|---|---|"];
+  const recentCutoff = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
   reports.forEach((report, index) => {
     const posting = postings.find((item) => item.id === report.postingId) as JobPosting;
-    lines.push(`| ${index + 1} | ${report.verdict} | ${report.score} | ${posting.company} — ${posting.role} (${posting.location}) | \`${posting.id}\` |`);
+    const fresh = posting.posted && posting.posted >= recentCutoff ? " 🆕" : "";
+    lines.push(`| ${index + 1} | ${report.verdict} | ${report.score} | ${posting.company} — ${posting.role} (${posting.location}) | ${posting.posted || "?"}${fresh} | \`${posting.id}\` |`);
   });
   for (const report of reports) {
     const posting = postings.find((item) => item.id === report.postingId) as JobPosting;
