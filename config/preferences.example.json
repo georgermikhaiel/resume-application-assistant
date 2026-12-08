@@ -1,0 +1,14 @@
+{
+  "targetTerms": ["Summer 2027"],
+  "availability": { "earliestStart": "2027-05", "latestEnd": "2027-08" },
+  "countries": ["Canada"],
+  "acceptRemote": true,
+  "willingToRelocate": null,
+  "preferredCities": ["Your City"],
+  "requirePaid": true,
+  "priorityRoles": ["Software Engineer", "Software Engineering", "Software Developer", "Backend", "Full Stack", "Fullstack", "Full-Stack", "Machine Learning", "AI"],
+  "secondaryRoles": ["QA", "Test Automation", "Quality", "Developer Tools", "Data Engineer", "Data Engineering", "Cloud", "Security", "Data Science", "Data Analyst", "Data"],
+  "excludeTitleWords": ["Senior", "Staff", "Principal", "Lead", "Manager", "Director", "PhD", "Master's"],
+  "education": { "degreeLevel": "bachelor", "field": "Computer Science", "institutionCountry": "Canada", "expectedGraduation": "2028-04", "currentlyEnrolled": true },
+  "workAuthorization": { "CA": null, "US": null }
+}

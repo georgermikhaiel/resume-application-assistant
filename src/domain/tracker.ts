@@ -122,14 +122,28 @@ export function createApplication(
   return {id: `application-${posting.id}-${now.getTime()}`, posting, status: "saved", createdAt: now.toISOString()}
 }
 
+const ALLOWED_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
+  saved: ["preparing", "withdrawn"],
+  preparing: ["saved", "applied", "withdrawn"],
+  applied: ["interviewing", "offer", "rejected", "withdrawn"],
+  interviewing: ["offer", "rejected", "withdrawn"],
+  offer: ["withdrawn"],
+  rejected: [],
+  withdrawn: ["saved"],
+};
+
 export function transitionApplicationStatus(
   application: ApplicationRecord,
   nextStatus: ApplicationStatus,
-  posting: ApplicationRecord['posting'],
   now: Date = new Date(),
 ): ApplicationRecord {
-  
-
-  
-  return {id: `application-${posting.id}-${now.getTime()}`, posting, status: "saved", createdAt: now.toISOString()}
+  if (application.status === nextStatus) return application;
+  if (!ALLOWED_TRANSITIONS[application.status].includes(nextStatus)) {
+    throw new Error(`Cannot move an application from ${application.status} to ${nextStatus}.`);
+  }
+  return {
+    ...application,
+    status: nextStatus,
+    appliedAt: nextStatus === "applied" ? now.toISOString() : application.appliedAt,
+  };
 }

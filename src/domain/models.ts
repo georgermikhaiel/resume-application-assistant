@@ -37,8 +37,12 @@ export interface JobPosting {
   posted: string;
   url: string;
   description: string;
-  source: "mock-local";
+  source: JobSource;
+  /** Employer ATS identifiers when the posting came from a public job-board API. */
+  ats?: { kind: "greenhouse" | "lever" | "ashby"; board: string; jobId: string; applyUrl: string };
 }
+
+export type JobSource = "mock-local" | "greenhouse" | "lever" | "ashby" | "manual";
 
 export interface LaneRecommendation {
   lane: ResumeLane;

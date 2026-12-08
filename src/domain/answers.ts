@@ -1,0 +1,134 @@
+/**
+ * Builds the answer plan for an application form from the candidate's own saved data.
+ * Anything not backed by that data becomes `needs-input`; nothing is guessed. Voluntary
+ * self-identification is never filled from defaults, and legal certifications always need
+ * the candidate's explicit answer for that specific job.
+ */
+
+export type QuestionKind = "text" | "textarea" | "file" | "single-select" | "multi-select" | "hidden" | "checkbox";
+
+export interface FormQuestion {
+  name: string;
+  label: string;
+  required: boolean;
+  kind: QuestionKind;
+  options: Array<{ label: string; value: string }>;
+  description?: string;
+}
+
+export interface SavedAnswer {
+  /** Case-insensitive regular expression tested against the question label. */
+  match: string;
+  answer: string;
+  note?: string;
+}
+
+/** Shape of the git-ignored `data/local/profile.json`. `null` means "not provided". */
+export interface ApplicantProfile {
+  contact: {
+    firstName: string; lastName: string; email: string; phone: string | null;
+    city: string; province: string; country: string; postalCode: string | null;
+    linkedin: string | null; github: string | null; website: string | null;
+  };
+  education: { school: string; expectedGraduation: string; currentlyEnrolled: boolean; country: string };
+  savedAnswers: SavedAnswer[];
+}
+
+export type AnswerStatus = "answered" | "needs-input" | "skipped-optional" | "set-by-form";
+
+export interface PlannedAnswer {
+  name: string;
+  label: string;
+  required: boolean;
+  kind: QuestionKind;
+  status: AnswerStatus;
+  /** For selects, the option label to choose. For files, a path. */
+  value?: string;
+  source?: string;
+  note?: string;
+  options?: string[];
+}
+
+const VOLUNTARY = /gender|pronoun|\brace\b|ethnic|veteran|disabilit|indigenous|aboriginal|visible minority|sexual orientation|lgbt|self[- ]identif/i;
+const CERTIFICATION = /\bcertify\b|\battest\b|true and complete|electronic signature|\bsignature\b/i;
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function chooseOption(question: FormQuestion, answer: string): string | undefined {
+  const wanted = answer.trim().toLowerCase();
+  const exact = question.options.find((option) => option.label.trim().toLowerCase() === wanted);
+  if (exact) return exact.label;
+  const prefix = question.options.filter((option) => option.label.trim().toLowerCase().startsWith(wanted));
+  return prefix.length === 1 ? prefix[0].label : undefined;
+}
+
+function graduationCandidates(yearMonth: string): string[] {
+  const [year, month] = yearMonth.split("-").map(Number);
+  const name = MONTH_NAMES[month - 1];
+  return [`${name} ${year}`, `${name.slice(0, 3)} ${year}`, `${String(month).padStart(2, "0")}/${year}`, `${year}-${String(month).padStart(2, "0")}`, String(year)];
+}
+
+interface Resolution { value: string; source: string; note?: string; candidates?: string[] }
+
+function builtIn(question: FormQuestion, profile: ApplicantProfile, resumePath: string): Resolution | "needs-input" | "certification" | undefined {
+  const label = question.label;
+  const name = question.name;
+  const contact = profile.contact;
+  if (question.kind === "file" && /resume|cv/i.test(`${name} ${label}`)) return { value: resumePath, source: "tailored résumé PDF" };
+  if (name === "resume_text" || name === "cover_letter_text") return undefined;
+  if (CERTIFICATION.test(label)) return "certification";
+  if (name === "first_name" || /^first name/i.test(label)) return { value: contact.firstName, source: "profile.contact.firstName" };
+  if (name === "last_name" || /^last name/i.test(label)) return { value: contact.lastName, source: "profile.contact.lastName" };
+  if (name === "email" || /^e-?mail/i.test(label)) return { value: contact.email, source: "profile.contact.email" };
+  if (name === "phone" || /^phone|mobile/i.test(label)) return contact.phone ? { value: contact.phone, source: "profile.contact.phone" } : "needs-input";
+  if (/linkedin/i.test(label)) return contact.linkedin ? { value: contact.linkedin, source: "profile.contact.linkedin" } : "needs-input";
+  if (/github/i.test(label)) return contact.github ? { value: contact.github, source: "profile.contact.github" } : "needs-input";
+  if (/website|portfolio/i.test(label)) return contact.website ?? contact.github ? { value: (contact.website ?? contact.github) as string, source: "profile.contact.website" } : "needs-input";
+  if (name === "location" || /^(location|city|current location)\b/i.test(label)) return { value: `${contact.city}, ${contact.province}`, source: "profile.contact.city/province" };
+  if (name === "country" || /^country\b/i.test(label)) return { value: contact.country, source: "profile.contact.country" };
+  if (/zip|postal/i.test(label)) return contact.postalCode ? { value: contact.postalCode, source: "profile.contact.postalCode" } : "needs-input";
+  if (/graduat/i.test(label)) return { value: profile.education.expectedGraduation, source: "profile.education.expectedGraduation", candidates: graduationCandidates(profile.education.expectedGraduation) };
+  if (/currently (attending|enrolled)|attending a (university|college)/i.test(label)) {
+    const country = /canada/i.test(label) ? "canada" : undefined;
+    const yes = profile.education.currentlyEnrolled && (!country || profile.education.country.toLowerCase() === country);
+    return { value: yes ? "Yes" : "No", source: "profile.education" };
+  }
+  return undefined;
+}
+
+export function planAnswers(questions: FormQuestion[], profile: ApplicantProfile, resumePath: string, overrides: Record<string, string> = {}): PlannedAnswer[] {
+  return questions.map((question): PlannedAnswer => {
+    const base: PlannedAnswer = { name: question.name, label: question.label, required: question.required, kind: question.kind, status: "needs-input", options: question.options.length ? question.options.map((option) => option.label) : undefined };
+    if (question.kind === "hidden") return { ...base, status: "set-by-form", note: "Hidden field; the page sets it." };
+
+    const finish = (resolution: Resolution): PlannedAnswer => {
+      if (question.kind === "single-select" || question.kind === "multi-select") {
+        for (const candidate of resolution.candidates ?? [resolution.value]) {
+          const option = chooseOption(question, candidate);
+          if (option) return { ...base, status: "answered", value: option, source: resolution.source, note: resolution.note };
+        }
+        return { ...base, status: "needs-input", note: `Saved value "${resolution.value}" does not match any option.` };
+      }
+      return { ...base, status: "answered", value: resolution.value, source: resolution.source, note: resolution.note };
+    };
+
+    if (overrides[question.name] !== undefined) return finish({ value: overrides[question.name], source: "answers for this job (answers.override.json)" });
+
+    const voluntary = VOLUNTARY.test(question.label);
+    if (voluntary) {
+      return question.required
+        ? { ...base, note: "Voluntary self-identification. Not filled automatically; choose your answer (including 'decline to answer' if offered)." }
+        : { ...base, status: "skipped-optional", note: "Voluntary self-identification. Left blank unless you ask otherwise." };
+    }
+
+    const resolved = builtIn(question, profile, resumePath);
+    if (resolved === "certification") return { ...base, note: "Legal certification. Needs your explicit answer for this job; never filled from defaults." };
+    if (resolved && resolved !== "needs-input") return finish(resolved);
+
+    const saved = profile.savedAnswers.find((entry) => new RegExp(entry.match, "i").test(question.label));
+    if (saved) return finish({ value: saved.answer, source: `profile.savedAnswers /${saved.match}/`, note: saved.note });
+
+    if (resolved === "needs-input") return { ...base, note: "Your profile does not have this value yet." };
+    if (!question.required) return { ...base, status: "skipped-optional" };
+    return { ...base, note: "No saved answer matches this question." };
+  });
+}

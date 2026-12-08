@@ -1,0 +1,52 @@
+---
+name: apply
+description: Run the job application workflow for this repo — take job links or descriptions, rank them against the candidate's preferences and verified background, tailor a résumé per shortlisted job, prepare the employer application for review, and submit only after the candidate explicitly approves the exact package. Use when the candidate shares job links or postings, asks what to apply to, asks for a tailored résumé, or asks to prepare or submit an application.
+---
+
+# Apply workflow
+
+Read `CLAUDE.md` hard rules first; they override anything here. All commands run from the repo root.
+If `data/local/preferences.json` or `profile.json` is missing, run `npm run assist -- init` and ask the
+candidate for the values (do not fill unknowns yourself; leave them `null`).
+
+## 1. Find and rank
+
+- Input is employer posting links (Greenhouse, Lever, Ashby, or career pages with `gh_jid`) or posting
+  text. If the candidate gives an Intern Insider link, do not open it; ask for the employer link (the
+  "Apply" button on Intern Insider leads there) or the posting text.
+- `npm run assist -- intake <url>` (add `--board <company>` when asked). For text:
+  save it to `data/local/inbox/<name>.txt` and run `intake --text <file> --company … --role … --url … --location …`.
+- `npm run assist -- rank` → `data/local/shortlist.md`.
+- Then **read each posting yourself** (`data/local/jobs/<key>/posting.json`) and give the candidate a short
+  shortlist: per job, why it matches (cite the posting), every flag from the ranking, and anything the
+  deterministic matcher missed (e.g. "C++ is one of several accepted languages", multi-country locations,
+  year-of-study limits). You may add flags; never drop or soften one. Ask which jobs to pursue.
+
+## 2. Tailor
+
+- `npm run assist -- tailor <key>` → PDF + `tailoring.md` (changes vs. the lane's base résumé, honest gaps,
+  needs-input). Show the candidate the change list, the gaps and the needs-input items, and the PDF path.
+- If a bullet would be stronger with different wording, propose it as a question ("Is it accurate to say…?").
+  Only a new or edited fact in `src/fixtures/profile.ts`, confirmed by the candidate, can change résumé text.
+- Intern Insider's AI résumé builder has no integration; do not try to use it.
+
+## 3. Prepare, review, approve, submit
+
+- `npm run assist -- prepare <key> --fill` → `review.md`, `fill-report.json`, `form-filled.png`. The dry run
+  fills the live form but never clicks submit and does not attach the résumé (attaching uploads it).
+- Present every `needs-input` answer with its options. Write the candidate's decisions to
+  `data/local/jobs/<key>/answers.override.json` (field name → value) — or to `savedAnswers` in the profile
+  if they say it applies to every application — then re-run `prepare`.
+- When nothing required is missing, show the candidate the exact package: the résumé PDF, every answer from
+  `review.md`, and the full package hash. Ask: "Do you approve submitting exactly this package to <Company> for <Role>?"
+- Only after an explicit yes in their own words:
+  `npm run assist -- approve <key> --hash <full hash> --statement "<their words>"`, then
+  `npm run assist -- submit <key>`.
+- Report the outcome. `confirmed` → share the confirmation text. Unclear → tell them it is `needs-review`, what
+  was seen (screenshots in the job folder), and to check their email/portal; then
+  `npm run assist -- resolve <key> --submitted|--not-submitted --note "…"` with their answer. Never resubmit on your own.
+- CAPTCHA, login wall, or an unsupported form: stop and hand over to the candidate.
+
+## After any session
+
+Update `docs/HANDOFF.md` (what changed, what is waiting on the candidate). Never commit `data/`.

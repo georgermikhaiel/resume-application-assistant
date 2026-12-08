@@ -1,0 +1,53 @@
+# Handoff notes
+
+Keep this file current: newest session first. It is the first thing a new session reads.
+
+## Session 2026-12-08 — job application assistant CLI (v0.4.0)
+
+Branch: `claude/job-application-assistant` (local commits; push was refused, see "Blocked").
+
+### What works (verified)
+
+- **Step 1 — find and rank.** `intake` reads real postings + application questions from public Greenhouse,
+  Lever and Ashby APIs, or pasted text; refuses Intern Insider links. `rank` scores role/skills/term/location,
+  explains matches and flags blockers, gaps and checks (graduation window, Canadian enrolment, work
+  authorization not recorded, relocation unknown, unverified technologies) → `data/local/shortlist.md`.
+  Verified on 5 real Summer 2027 postings (Lyft ×3, Stripe, Databricks).
+- **Step 2 — tailor.** `tailor` builds a one-page PDF from the verified fact bank, measures it, diffs it against
+  the lane's base résumé, lists honest gaps and needs-input → `tailoring.md`. Verified on Lyft Fullstack.
+- **Step 3 — prepare/approve/submit.** `prepare` plans answers from the profile only and writes `review.md`
+  with a package hash; `--fill` fills the live employer form and never submits. Verified on the real Lyft
+  form: all 7 answerable fields filled, submit not clicked, no data sent (0 non-GET requests).
+  `approve`/`submit`/`resolve` and the ledger rules are verified end to end against a local mock form
+  (`tests/submit-flow.test.mjs`): approval bound to exact hash, one submit only, confirmation recorded,
+  duplicates blocked, unclear → needs-review with no retry.
+- `npm test`: 26 tests pass (10 original + 15 unit + 1 integration). Lint and typecheck pass.
+
+### Waiting on the candidate
+
+1. **Push access**: the Claude GitHub App cannot push to `georgermikhaiel/resume-application-assistant`.
+   Reconnect GitHub / install the app (claude.ai → connect GitHub), then push this branch.
+2. **Profile values** in `data/local/profile.json` / `preferences.json` (local only, not in Git):
+   phone, postal code, Canada work authorization, willingness to relocate (Toronto/Montreal/Vancouver),
+   which terms you are really available for (Winter 2027 is likely past most deadlines).
+3. **Lyft Fullstack answers** (in `data/local/jobs/greenhouse-lyft-8797859002/review.md`): graduation option
+   (April 2028 vs. "Spring/Summer 2028"/"Other"), may we contact your employer, essential functions,
+   previously employed by Lyft, relocation, privacy-notice acknowledgement, and the signed certification.
+4. **Résumé**: the tailored page is ~66% full; the engine caps bullets per section. Decide whether to
+   allow more verified bullets (e.g. coursework, Kemisoft config/Jira, Bot or Not evaluation).
+5. **Public repo + fact bank**: `src/fixtures/profile.ts` (name, email, LinkedIn, history) is in a public repo.
+   That predates this session and was left as is; consider moving it under `data/local/`.
+
+### Known limits / next steps
+
+- Real submission has not been exercised (by design). Greenhouse forms load reCAPTCHA; the cloud environment
+  blocks it and the assistant never solves CAPTCHAs, so real submits are best run on the candidate's laptop
+  (`ASSIST_HEADED=1` shows the browser) or finished by hand.
+- Attaching a résumé uploads it to the employer's storage (Greenhouse → S3) immediately, so dry runs skip the
+  attachment unless `--attach` is passed. The S3 host is not allowed in the cloud environment.
+- Only Greenhouse application forms are filled; Lever/Ashby are intake-only. The Greenhouse "Employment"
+  section (optional) is not filled.
+- Matching is deterministic; Claude adds judgement in the write-up (the `apply` skill), e.g. "Python, Java,
+  or C++" lists alternatives but each unverified one is still flagged as a gap.
+- Cloud environment `resume-application-assistant` allows: interninsider.me (unused by code), Greenhouse
+  (boards-api, boards, job-boards, two CDNs, geocoder), Lever, Ashby.

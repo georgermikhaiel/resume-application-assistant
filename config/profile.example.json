@@ -1,0 +1,19 @@
+{
+  "contact": {
+    "firstName": "First",
+    "lastName": "Last",
+    "email": "you@example.com",
+    "phone": null,
+    "city": "City",
+    "province": "Province",
+    "country": "Canada",
+    "postalCode": null,
+    "linkedin": null,
+    "github": null,
+    "website": null
+  },
+  "education": { "school": "University", "expectedGraduation": "2028-04", "currentlyEnrolled": true, "country": "Canada" },
+  "savedAnswers": [
+    { "match": "^Example question label regex$", "answer": "Exact option label or text you want used", "note": "Delete this example. Add only answers you have actually decided on." }
+  ]
+}

@@ -7,3 +7,7 @@ artifacts/
 data/local/
 .DS_Store
 *.crash
+# Personal application data (preferences, profile answers, jobs, résumés, ledger) never goes in Git.
+data/
+.env
+.env.*

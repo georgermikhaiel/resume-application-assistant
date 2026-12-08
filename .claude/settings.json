@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(npm run assist -- submit:*)",
+      "Bash(npm run -s assist -- submit:*)",
+      "Bash(node dist/cli/main.js submit:*)",
+      "Bash(npm run assist -- approve:*)",
+      "Bash(npm run -s assist -- approve:*)",
+      "Bash(node dist/cli/main.js approve:*)",
+      "Bash(npm run assist -- resolve:*)",
+      "Bash(npm run -s assist -- resolve:*)",
+      "Bash(node dist/cli/main.js resolve:*)"
+    ],
+    "deny": [
+      "WebFetch(domain:interninsider.me)",
+      "WebFetch(domain:www.interninsider.me)",
+      "WebFetch(domain:app.interninsider.me)"
+    ]
+  }
+}

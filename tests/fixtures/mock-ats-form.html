@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mock ATS application form (tests only)</title>
+  <style>
+    .select-shell { position: relative; width: 320px; margin: 6px 0; }
+    [role=listbox] { border: 1px solid #999; background: #fff; }
+    [role=option] { padding: 2px 6px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <!-- A local stand-in for a Greenhouse job-board form: same ids, react-select-like comboboxes,
+       file attach that shows the file name, and a submit button. It never sends data anywhere
+       except a click counter on the local test server. -->
+  <form id="application" onsubmit="return false">
+    <label for="first_name">First Name*</label><input id="first_name" type="text">
+    <label for="last_name">Last Name*</label><input id="last_name" type="text">
+    <label for="email">Email*</label><input id="email" type="text">
+    <div class="select-shell" data-options="Canada+1|United States+1"><label for="country">Country*</label><input id="country" role="combobox" type="text"></div>
+    <label for="phone">Phone*</label><input id="phone" type="tel">
+    <div class="select-shell" data-options="Edmonton, Alberta, Canada|Edmonton, Kentucky, United States"><label for="candidate-location">Location (City)*</label><input id="candidate-location" role="combobox" type="text"></div>
+    <label for="resume">Resume/CV*</label><input id="resume" type="file"><span id="resume-name"></span>
+    <div class="select-shell" data-options="Yes|No"><label for="q_enrolled">Are you currently attending a university in Canada?*</label><input id="q_enrolled" role="combobox" type="text"></div>
+    <button type="submit" id="submit">Submit application</button>
+  </form>
+  <script>
+    for (const shell of document.querySelectorAll(".select-shell")) {
+      const input = shell.querySelector("input");
+      const options = shell.dataset.options.split("|");
+      const value = document.createElement("div"); value.className = "select__single-value"; shell.append(value);
+      const list = document.createElement("div"); list.setAttribute("role", "listbox"); list.hidden = true; shell.append(list);
+      const render = () => {
+        list.innerHTML = "";
+        for (const option of options.filter((item) => item.toLowerCase().includes(input.value.toLowerCase()))) {
+          const node = document.createElement("div"); node.setAttribute("role", "option"); node.textContent = option;
+          node.addEventListener("click", () => { value.textContent = option.includes("+") ? option.slice(option.indexOf("+")) : option; input.value = ""; list.hidden = true; });
+          list.append(node);
+        }
+        list.hidden = false;
+      };
+      input.addEventListener("focus", render); input.addEventListener("input", render);
+    }
+    document.getElementById("resume").addEventListener("change", (event) => { document.getElementById("resume-name").textContent = event.target.files[0]?.name ?? ""; });
+    document.getElementById("submit").addEventListener("click", async () => {
+      const mode = new URLSearchParams(location.search).get("mode");
+      await fetch(`/submitted?mode=${mode}`, { method: "POST" });
+      if (mode === "confirm") document.body.innerHTML = "<h1>Thank you for applying!</h1><p>Your application has been submitted. Reference MOCK-42.</p>";
+      // mode=silent: nothing visible happens, like a form that hangs or fails without a message.
+    });
+  </script>
+</body>
+</html>

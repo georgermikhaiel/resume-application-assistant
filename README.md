@@ -5,6 +5,7 @@ A full-stack application-copilot foundation for finding, evaluating, tracking, a
 ## Workspace layout
 
 - `src/` — current extension, mock page, and proven domain prototype. It remains runnable while migration is incremental.
+- `src/cli/` — **job application assistant** run from Claude Code (see below). Shares `src/domain/` with the extension.
 - `apps/web/` — Next.js dashboard shell for profile facts, jobs, applications, and generated artifacts.
 - `packages/database/` — PostgreSQL/Prisma data contract for the full-stack product.
 
@@ -30,7 +31,32 @@ npm run build
 
 Run the dashboard with `npm run dev:web` after setting `DATABASE_URL` for the database work.
 
-`npm test` builds first and then runs the unit tests. The current test suite covers lane recommendations, unsupported technologies, unapproved claims, one-page validation, URL normalization, and tracker duplicate matching.
+`npm test` builds first and then runs the tests: lane recommendations, unsupported technologies, unapproved claims, one-page validation, URL normalization, tracker duplicate matching, job matching and flags, résumé diffs, answer planning, the application ledger (approval, duplicates, unclear outcomes), the Intern Insider source policy, and an end-to-end submit flow against a local mock form (skipped if Playwright is not installed).
+
+## Job application assistant (Claude Code)
+
+Open the repo in Claude Code and talk to it: share job links, ask what to apply to, ask for a tailored résumé or an application. Claude follows `CLAUDE.md` and the `apply` skill (`.claude/skills/apply/SKILL.md`) and drives this CLI:
+
+```bash
+npm run assist -- init                       # creates data/local/preferences.json and profile.json from config/*.example.json
+npm run assist -- intake <employer job URL>  # Greenhouse, Lever, Ashby (add --board <company> for career pages with gh_jid)
+npm run assist -- intake --text posting.txt --company "Acme" --role "SWE Intern" --url <link> --location "Toronto, ON"
+npm run assist -- rank                       # → data/local/shortlist.md: score, why it matches, flags
+npm run assist -- tailor <jobKey>            # → tailored one-page PDF + tailoring.md (changes, honest gaps, input needed)
+npm run assist -- prepare <jobKey> --fill    # → review.md: every answer + package hash; fills the live form, never submits
+npm run assist -- approve <jobKey> --hash <hash> --statement "<your approval>"
+npm run assist -- submit <jobKey>            # once, only if approved and unchanged; records confirmation or needs-review
+npm run assist -- resolve <jobKey> --submitted|--not-submitted --note "…"
+npm run assist -- status
+```
+
+How the three steps work:
+
+1. **Find and rank.** Intern Insider has no API or integration and its Terms of Service forbid automated access (details: `docs/intern-insider.md`), so the assistant never opens it. Use Intern Insider by hand and give the assistant the employer's posting link (behind the listing's Apply button) or the posting text. Ranking uses `data/local/preferences.json` and the verified fact bank; every flag (unmet requirement, unknown eligibility, unverified technology) is shown, never hidden.
+2. **Tailor.** Résumés are built only from verified facts in `src/fixtures/profile.ts` through the claim ledger, rendered to a one-page PDF, measured, and compared with the base résumé for the same lane. Requirements without a verified fact are listed as honest gaps.
+3. **Prepare and submit.** Answers come only from your saved profile or answers you give for that job; work authorization, certifications, relocation and voluntary self-identification are never filled by default. Nothing is submitted until you approve the exact package (résumé bytes + every answer, identified by a hash). Each job is submitted at most once; if the result is unclear it becomes `needs-review` and is never retried automatically. Approve/submit/resolve also prompt for permission in Claude Code (`.claude/settings.json`).
+
+Personal data lives in `data/local/` (git-ignored): preferences, profile answers, postings, résumés, screenshots and the ledger. Playwright is used for the PDF and the form; it is not a dependency, so on a laptop run `npm install --no-save playwright && npx playwright install chromium` (set `ASSIST_HEADED=1` to watch the browser). Current status and open decisions: `docs/HANDOFF.md`.
 
 ## Run the local mock application page
 
@@ -92,7 +118,7 @@ No row is created or edited. A future write phase must show an exact cell-change
 3. **Fit matching** — score a posting against the student’s preferences and verified background, then explain the evidence, uncertainties, and honest gaps.
 4. **Replaceable decision models** — use a small interface for structured tasks such as relevance ranking and requirement classification. Development starts with a deterministic fallback; later adapters may use Laya locally or Jev through an API. Decision models do not draft answers or drive a browser.
 5. **Facts-only application drafts** — draft answers from user-provided, approved facts only. A separate text-generation adapter must flag missing information instead of inventing it.
-6. **Optional form assistance** — suggest or fill reviewed answers on supported sites, but never store passwords, bypass CAPTCHAs or site protections, or submit an application. The user always reviews and submits.
+6. **Form assistance and approved submission** — fill reviewed answers on supported sites (Greenhouse today), never store passwords or bypass CAPTCHAs or site protections, and submit only an application package the user explicitly approved, once, recording the outcome.
 
 ## Safety boundaries
 
@@ -102,12 +128,15 @@ No row is created or edited. A future write phase must show an exact cell-change
 - Unapproved or source-less claims fail résumé validation.
 - GPA, work authorization, legal information, demographics, and other unapproved sensitive details are not in the mock résumé.
 - The research visualization, Kemicard, and Bot or Not ownership boundaries are represented in the fact bank notes.
-- Browser assistance is optional and must pause for user review before any application is submitted.
+- Browser assistance must pause for user review; the CLI submits only a package whose exact hash the user approved, and never retries an unclear submission.
+- Intern Insider is never accessed automatically (its Terms of Service forbid it); lint and Claude Code permissions enforce this.
+- Personal application data stays in git-ignored `data/local/`.
 - Application passwords are never stored, and CAPTCHAs or other site protections are never bypassed.
 
 ## Current limitations
 
-- Persistent application records, tracker writes, and application logging are not implemented yet.
+- The CLI keeps its own application ledger (`data/local/ledger.json`); Google Sheets tracker writes are not implemented.
 - Google Drive résumé upload and file selection are not implemented.
-- LLM-assisted answer drafting is not implemented; current résumé draft generation remains deterministic and source-backed.
-- Real employer website support, posting search/import, and application submission are not implemented.
+- Free-text answers (e.g. "Why this company?") are not drafted; résumé generation remains deterministic and source-backed.
+- Application forms: Greenhouse only. Lever and Ashby postings can be imported and ranked but not filled.
+- Real submissions have not been exercised; Greenhouse forms load reCAPTCHA, which the assistant never solves.

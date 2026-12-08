@@ -5,3 +5,7 @@ export * from "./one-page-validation.js";
 export * from "./resume-engine.js";
 export * from "./technology.js";
 export * from "./tracker.js";
+export * from "./answers.js";
+export * from "./application-ledger.js";
+export * from "./matching.js";
+export * from "./resume-diff.js";

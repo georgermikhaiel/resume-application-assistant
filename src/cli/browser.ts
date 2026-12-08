@@ -1,0 +1,183 @@
+import { createRequire } from "node:module";
+import { writeFileSync } from "node:fs";
+import type { PlannedAnswer } from "../domain/answers.js";
+import type { PreviewMetrics } from "../domain/one-page-validation.js";
+
+/* Minimal structural types for the parts of Playwright used here, so the package stays optional. */
+interface Locator {
+  count(): Promise<number>; first(): Locator; click(options?: { timeout?: number }): Promise<void>; fill(value: string, options?: { timeout?: number }): Promise<void>;
+  pressSequentially(text: string, options?: { delay?: number }): Promise<void>; setInputFiles(path: string): Promise<void>;
+  evaluate<R>(fn: (element: any) => R): Promise<R>; waitFor(options?: { state?: string; timeout?: number }): Promise<void>; isVisible(): Promise<boolean>;
+  selectOption(option: { label: string }): Promise<unknown>; press(key: string): Promise<void>; filter(options: { hasText: string | RegExp }): Locator;
+}
+interface Page {
+  goto(url: string, options?: object): Promise<unknown>; setContent(html: string, options?: object): Promise<void>; locator(selector: string): Locator;
+  evaluate<R>(fn: () => R): Promise<R>; pdf(options: object): Promise<Buffer>; screenshot(options: object): Promise<Buffer>; url(): string;
+  waitForTimeout(ms: number): Promise<void>; getByRole(role: string, options?: object): Locator; waitForLoadState(state?: string, options?: object): Promise<void>;
+  on(event: "request", handler: (request: { method(): string; url(): string }) => void): void;
+}
+interface Browser { newPage(options?: object): Promise<Page>; close(): Promise<void> }
+
+export async function launchBrowser(): Promise<Browser> {
+  let playwright: { chromium: { launch(options?: object): Promise<Browser> } };
+  try {
+    playwright = createRequire(import.meta.url)("playwright");
+  } catch {
+    throw new Error("Playwright is not installed. Run: npm install --no-save playwright && npx playwright install chromium");
+  }
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_PATH;
+  return playwright.chromium.launch({ headless: process.env.ASSIST_HEADED !== "1", ...(executablePath ? { executablePath } : {}) });
+}
+
+/** Renders the résumé, measures the layout the one-page gate needs, and writes the PDF. */
+export async function renderPdf(html: string, pdfPath: string): Promise<{ metrics: PreviewMetrics; pdfPages: number }> {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 816, height: 1056 } });
+    await page.setContent(html, { waitUntil: "load" });
+    const metrics = await page.evaluate(() => {
+      const root = document.getElementById("resume") as HTMLElement;
+      const all = Array.from(root.querySelectorAll<HTMLElement>("*"));
+      const fontSizes = all.filter((element) => (element.textContent ?? "").trim()).map((element) => parseFloat(getComputedStyle(element).fontSize));
+      const hidden = all.filter((element) => { const style = getComputedStyle(element); return (element.textContent ?? "").trim() && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0"); }).length;
+      return { pageWidthPx: 816, pageHeightPx: 1056, contentHeightPx: root.scrollHeight, minFontSizePx: Math.min(...fontSizes), columnCount: parseInt(getComputedStyle(root).columnCount, 10) || 1, textLength: (root.innerText ?? "").trim().length, hiddenElementCount: hidden };
+    });
+    const pdf = await page.pdf({ format: "Letter", printBackground: true, margin: { top: "0", right: "0", bottom: "0", left: "0" } });
+    writeFileSync(pdfPath, pdf);
+    const pdfPages = (pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-z])/g) ?? []).length;
+    return { metrics, pdfPages };
+  } finally { await browser.close(); }
+}
+
+export interface FieldResult { name: string; label: string; status: "filled" | "not-found" | "failed" | "skipped"; detail?: string }
+export interface FillReport {
+  url: string; finalUrl: string; fields: FieldResult[]; captchaDetected: boolean; submitButtonFound: boolean;
+  /** Every non-GET request the page sent while the assistant was filling (before any submit click). */
+  outgoingRequests: string[];
+  screenshot: string; submitted?: { outcome: "confirmed" | "unclear"; detail: string; confirmationText?: string; screenshot: string };
+}
+
+const CONFIRMATION = /thank you for (applying|your application|your interest)|application (has been |was )?(submitted|received)|we('|’)ve received your application|successfully submitted/i;
+
+function byId(page: Page, id: string): Locator { return page.locator(`[id="${id.replace(/"/g, "\\\"")}"]`); }
+
+async function chooseFromCombobox(page: Page, input: Locator, label: string): Promise<{ clicked: string; shown?: string }> {
+  await input.click();
+  await input.fill("").catch(() => undefined);
+  await input.pressSequentially(label.slice(0, 40), { delay: 10 });
+  const option = page.getByRole("option").filter({ hasText: label.slice(0, 40) }).first();
+  await option.waitFor({ state: "visible", timeout: 8000 });
+  const clicked = (await option.evaluate((node: HTMLElement) => node.innerText)).trim();
+  await option.click();
+  await page.waitForTimeout(150);
+  // Read back what the widget now shows, so the report states what is really selected.
+  const shown = await input.evaluate((element: HTMLElement) => {
+    const shell = (element.closest(".select-shell") ?? element.closest(".select__control")?.parentElement) as HTMLElement | null;
+    const values = shell ? Array.from(shell.querySelectorAll<HTMLElement>("[class*='single-value'], [class*='multi-value__label']")).map((node) => node.innerText.trim()) : [];
+    return values.join(" | ") || undefined;
+  });
+  return { clicked, shown };
+}
+
+async function fillField(page: Page, answer: PlannedAnswer): Promise<FieldResult> {
+  const result = (status: FieldResult["status"], detail?: string): FieldResult => ({ name: answer.name, label: answer.label, status, detail });
+  if (answer.status !== "answered" || answer.value === undefined) return result("skipped", answer.status);
+  const id = answer.name === "location" ? "candidate-location" : answer.name;
+  let element = byId(page, id);
+  if ((await element.count()) === 0 && answer.kind === "file") element = page.locator("input[type=file]").first();
+  if ((await element.count()) === 0) return result("not-found", `No element with id ${id}`);
+  try {
+    const tag = await element.first().evaluate((node: HTMLElement) => node.tagName.toLowerCase());
+    if (answer.kind === "file") {
+      await element.first().setInputFiles(answer.value);
+      await page.waitForTimeout(3000);
+      const fileName = answer.value.split("/").pop() as string;
+      const shown = await page.evaluate(() => document.body.innerText);
+      return shown.includes(fileName) ? result("filled", fileName) : result("failed", `${fileName} is not shown on the form after attaching (the upload may have failed).`);
+    }
+    if (tag === "select") { await element.first().selectOption({ label: answer.value }); return result("filled", answer.value); }
+    if (answer.kind === "single-select" || answer.kind === "multi-select" || answer.name === "location") {
+      // Location autocompletes offer "City, Province, Country"; type and match on the city alone.
+      const typed = answer.name === "location" ? answer.value.split(",")[0].trim() : answer.value;
+      const { clicked, shown } = await chooseFromCombobox(page, element.first(), typed);
+      // Some widgets display an abbreviation once chosen (a phone-country picker shows "+1" for "Canada+1"),
+      // so the shown value must be a non-empty part of the option that was clicked, which itself contains the answer.
+      const ok = Boolean(shown) && clicked.toLowerCase().includes(typed.slice(0, 25).toLowerCase()) && clicked.toLowerCase().includes((shown as string).toLowerCase());
+      return result(ok ? "filled" : "failed", ok ? `${clicked}${shown !== clicked ? ` (shows "${shown}")` : ""}` : `Widget shows "${shown ?? ""}" after choosing "${clicked}"`);
+    }
+    await element.first().fill(answer.value);
+    return result("filled", answer.value);
+  } catch (error) {
+    return result("failed", error instanceof Error ? error.message.split("\n")[0] : String(error));
+  }
+}
+
+/**
+ * Opens the employer's application form, fills every answered field, attaches the résumé and takes a
+ * full-page screenshot. With `submit: false` (the default) it never clicks the submit button.
+ * With `submit: true` it clicks only if every required field filled, and `onBeforeSubmitClick` has run
+ * (the caller records "submitting" in the ledger there).
+ */
+export async function fillApplication(options: { url: string; answers: PlannedAnswer[]; extra: PlannedAnswer[]; screenshotPath: string; submit?: boolean; attachFiles?: boolean; onBeforeSubmitClick?: () => void }): Promise<FillReport> {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1600 } });
+    const outgoingRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "GET" || request.method() === "OPTIONS") return;
+      const url = new URL(request.url());
+      outgoingRequests.push(`${request.method()} ${url.host}${url.pathname}`);
+    });
+    await page.goto(options.url, { waitUntil: "networkidle", timeout: 60000 });
+    const fields: FieldResult[] = [];
+    // Attaching a file on many ATS forms uploads it to the employer's storage immediately, so dry runs
+    // leave files out unless asked; submission always attaches.
+    const attach = options.submit || options.attachFiles;
+    for (const answer of [...options.extra, ...options.answers]) {
+      if (answer.kind === "file" && !attach) { fields.push({ name: answer.name, label: answer.label, status: "skipped", detail: "Not attached in the dry run: attaching uploads the file to the employer's storage. Attached at submit, or use --attach." }); continue; }
+      fields.push(await fillField(page, answer));
+    }
+    const captchaDetected = await page.evaluate(() => Boolean(document.querySelector("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], script[src*='recaptcha'], script[src*='hcaptcha'], script[src*='turnstile'], .g-recaptcha, .h-captcha, .cf-turnstile")));
+    const submitButton = page.locator("button[type=submit], input[type=submit], button:has-text('Submit application'), button:has-text('Submit Application')").first();
+    const submitButtonFound = (await submitButton.count()) > 0;
+    writeFileSync(options.screenshotPath, await page.screenshot({ fullPage: true }));
+    const report: FillReport = { url: options.url, finalUrl: page.url(), fields, captchaDetected, submitButtonFound, outgoingRequests: [...outgoingRequests], screenshot: options.screenshotPath };
+    if (!options.submit) return report;
+
+    const requiredProblems = fields.filter((field) => field.status !== "filled" && options.answers.concat(options.extra).find((answer) => answer.name === field.name)?.required);
+    if (requiredProblems.length > 0) throw new SubmitNotAttempted(`Required fields not filled: ${requiredProblems.map((field) => field.label).join("; ")}`, report);
+    if (!submitButtonFound) throw new SubmitNotAttempted("No submit button found on the form.", report);
+
+    options.onBeforeSubmitClick?.();
+    const before = page.url();
+    await submitButton.click();
+    let outcome: "confirmed" | "unclear" = "unclear";
+    let detail = "No confirmation message or confirmation page appeared within 30 seconds.";
+    let confirmationText: string | undefined;
+    for (let waited = 0; waited < 30000; waited += 1000) {
+      await page.waitForTimeout(1000);
+      const text = await page.evaluate(() => document.body.innerText);
+      const match = CONFIRMATION.exec(text);
+      if (match || /confirmation|thank/i.test(page.url())) {
+        outcome = "confirmed";
+        const index = match ? match.index : 0;
+        confirmationText = text.slice(Math.max(0, index - 80), index + 300).trim();
+        detail = `Confirmation shown at ${page.url()}`;
+        break;
+      }
+      const challenge = await page.evaluate(() => Boolean(document.querySelector("iframe[src*='recaptcha/api2/bframe'], iframe[title*='challenge']")));
+      if (challenge) { detail = "A CAPTCHA challenge appeared after clicking submit. The assistant does not solve CAPTCHAs; finish this one in your own browser."; break; }
+      const errors = await page.evaluate(() => Array.from(document.querySelectorAll("[class*='error'], [role=alert]")).map((node) => (node as HTMLElement).innerText.trim()).filter(Boolean).slice(0, 5));
+      if (errors.length > 0 && waited >= 3000 && page.url() === before) { detail = `The form showed messages after submit: ${errors.join(" | ")}`; break; }
+    }
+    const afterShot = options.screenshotPath.replace(/\.png$/, "-after-submit.png");
+    writeFileSync(afterShot, await page.screenshot({ fullPage: true }));
+    report.submitted = { outcome, detail, confirmationText, screenshot: afterShot };
+    report.finalUrl = page.url();
+    return report;
+  } finally { await browser.close(); }
+}
+
+export class SubmitNotAttempted extends Error {
+  constructor(message: string, readonly report: FillReport) { super(message); }
+}
