@@ -23,6 +23,10 @@ Branch: `claude/job-application-assistant`, pushed to GitHub (not merged into `m
   duplicates blocked, unclear → needs-review with no retry.
 - `npm test`: 26 tests pass (10 original + 15 unit + 1 integration). Lint and typecheck pass.
 
+Note: this session ran in a cloud container. Its `data/local/` (profile, preferences, the five saved jobs,
+the Lyft résumé and review) is not in Git and disappears with the container. In a new session run
+`npm run assist -- init`, fill in the two files, and re-run `intake` for the jobs you want.
+
 ### Waiting on the candidate
 
 1. **Review and merge** the `claude/job-application-assistant` branch (or ask for a pull request).
