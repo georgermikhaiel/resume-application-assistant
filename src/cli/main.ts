@@ -10,7 +10,7 @@ import { validateResumeDraft, type PreviewMetrics } from "../domain/one-page-val
 import { approveAllClaims, generateDraft } from "../domain/resume-engine.js";
 import { diffResumes } from "../domain/resume-diff.js";
 import { FACT_BANK } from "../fixtures/profile.js";
-import { fetchPosting } from "./ats.js";
+import { fetchPosting, findPostings } from "./ats.js";
 import { fillApplication, renderPdf, SubmitNotAttempted } from "./browser.js";
 import { renderResumeHtml } from "./resume-html.js";
 import { BLOCKED_SOURCE_REFERENCE_NOTE, classifyJobUrl, INTERN_INSIDER_REFUSAL } from "./source-policy.js";
@@ -64,6 +64,29 @@ async function intake(positional: string[], flags: Flags): Promise<void> {
   console.log(`Saved ${posting.id}\n  ${posting.company} — ${posting.role}\n  ${posting.location} | ${posting.term || "term not stated"} | ${questions.length} application questions`);
   const duplicates = findDuplicates(loadLedger(), posting, posting.id);
   if (duplicates.length) console.log(`  ⚠ Possible duplicate of: ${duplicates.map((entry) => `${entry.jobKey} (${entry.status})`).join(", ")}`);
+}
+
+// ---------------------------------------------------------------- find
+/** Company + title (as shown on a job-board listing or alert email) → the employer's own posting. */
+async function find(flags: Flags): Promise<void> {
+  const company = str(flags, "company"), role = str(flags, "role");
+  if (!company || !role) throw new Error("Usage: find --company <name> --role <title> [--location <city>] [--board <slug>] [--pick <n>]");
+  const candidates = await findPostings(company, role, str(flags, "location") ?? "", str(flags, "board") ? [str(flags, "board") as string] : []);
+  if (candidates.length === 0) {
+    console.log(`No matching posting found on ${company}'s public Greenhouse/Lever/Ashby boards. Try --board <their board name>, or save the posting text and use intake --text.`);
+    process.exitCode = 4; return;
+  }
+  const pick = str(flags, "pick");
+  const [best, second] = candidates;
+  const clear = best.score >= 0.75 && (!second || best.score - second.score >= 0.15 || second.title === best.title && second.location === best.location);
+  const chosen = pick ? candidates[Number(pick) - 1] : clear ? best : undefined;
+  if (!chosen) {
+    console.log(`Several possible matches for "${role}" at ${company}; re-run with --pick <n>:`);
+    candidates.forEach((candidate, index) => console.log(`  ${index + 1}. [${candidate.score.toFixed(2)}] ${candidate.title} — ${candidate.location} (${candidate.via})\n     ${candidate.url}`));
+    process.exitCode = 5; return;
+  }
+  console.log(`Matched [${chosen.score.toFixed(2)}] ${chosen.title} — ${chosen.location} (${chosen.via})`);
+  await intake([chosen.url], chosen.ref.kind === "greenhouse" ? { board: chosen.ref.board ?? "" } : {});
 }
 
 // ---------------------------------------------------------------- rank
@@ -282,6 +305,7 @@ function status(): void {
 const HELP = `Job application assistant (data in ${DATA})
   intake <employer URL> [--board b]       Save a posting from an employer job board (Greenhouse, Lever, Ashby)
   intake --text <file> --company --role   Save a posting from pasted text
+  find --company C --role R [--location L] Find the employer's own posting for a listing/alert and save it
   rank [jobKey...]                        Rank saved postings → data/local/shortlist.md
   tailor <jobKey>                         Build the tailored résumé PDF + tailoring.md (changes, gaps, input needed)
   prepare <jobKey> [--fill [--attach]]    Plan answers → review.md; --fill also fills the live form (never submits);
@@ -296,6 +320,7 @@ async function main(): Promise<void> {
   const { positional, flags } = parseArgs(rest);
   switch (command) {
     case "intake": return intake(positional, flags);
+    case "find": return find(flags);
     case "rank": return rank(positional);
     case "tailor": return tailor(positional);
     case "prepare": return prepare(positional, flags);

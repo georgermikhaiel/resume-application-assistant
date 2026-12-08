@@ -178,3 +178,19 @@ test("Intern Insider links are refused; employer job-board links are recognized"
   assert.deepEqual(classifyJobUrl("https://jobs.lever.co/acme/abc-123"), { kind: "lever", site: "acme", postingId: "abc-123" });
   assert.equal(classifyJobUrl("https://example.com/careers/1").kind, "unsupported");
 });
+
+// ------------------------------------------------------------ finding the employer posting
+import { boardSlugs, titleScore } from "../dist/cli/ats.js";
+
+test("board slugs drop legal suffixes and try joined and hyphenated forms", () => {
+  assert.deepEqual(boardSlugs("Lyft, Inc."), ["lyft"]);
+  assert.deepEqual(boardSlugs("Wealth Simple Technologies"), ["wealthsimple", "wealth-simple", "wealth"]);
+});
+
+test("title matching prefers the asked-for title and city, and expands abbreviations", () => {
+  const toronto = titleScore("Software Engineering Intern", "Software Engineer, Intern (Summer)", "Toronto", "Toronto");
+  const london = titleScore("Software Engineering Intern", "Software Engineer, Intern", "Toronto", "London");
+  assert.ok(toronto > london + 0.15, `${toronto} vs ${london}`);
+  assert.ok(titleScore("ML Engineer Intern", "Software Engineer Intern, Machine Learning") > titleScore("ML Engineer Intern", "Data Engineer Intern"));
+  assert.ok(titleScore("Software Engineer Intern", "Senior Software Engineer") < titleScore("Software Engineer Intern", "Software Engineer Intern, Backend"), "intern vs non-intern is penalised");
+});

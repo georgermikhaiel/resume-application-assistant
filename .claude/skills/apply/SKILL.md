@@ -11,6 +11,17 @@ candidate for the values (do not fill unknowns yourself; leave them `null`).
 
 ## 1. Find and rank
 
+**From Intern Insider alert emails (preferred, automatic).** If a Gmail connector is available, search the
+candidate's inbox for Intern Insider job-alert / digest emails (e.g. `from:interninsider.me newer_than:14d`).
+Reading the candidate's own email is not access to the Intern Insider site, but do **not** open the
+interninsider.me links inside the emails. From each email extract company, job title and location, then run
+`npm run assist -- find --company "<company>" --role "<title>" --location "<city>"`, which locates the
+employer's own posting on Greenhouse/Lever/Ashby and saves it. Exit 5 = several candidates (pick the one
+matching title + location with `--pick n`, or ask); exit 4 = not on a public board (ask for the employer link
+or posting text). Report which alerts you could not resolve.
+
+**From listings the candidate names or pastes.** Same `find` command with the company and title they give.
+
 - Input is employer posting links (Greenhouse, Lever, Ashby, or career pages with `gh_jid`) or posting
   text. If the candidate gives an Intern Insider link, do not open it; ask for the employer link (the
   "Apply" button on Intern Insider leads there) or the posting text.

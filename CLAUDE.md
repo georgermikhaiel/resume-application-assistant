@@ -25,7 +25,8 @@ For the apply workflow itself (find → rank → tailor → prepare → approve 
    candidate with `resolve` after they check their email or the employer portal.
 4. **Intern Insider: no automated access.** Its Terms of Service forbid scrapers, bots and automated
    tools, and it has no API or integration (verified 2026-12-08; see `docs/intern-insider.md`). Do not
-   fetch, browse or script `interninsider.me`. The candidate browses it and gives you employer links or text.
+   fetch, browse or script `interninsider.me`. Jobs come in through the candidate's Intern Insider alert
+   emails (Gmail connector) or listings they name, resolved to the employer's posting with `assist -- find`.
 5. **Never solve or bypass CAPTCHAs or site protections**, never store passwords, never create accounts.
 6. **Personal data stays out of Git.** Everything under `data/` is ignored. Do not commit résumés,
    answers, the ledger, screenshots, or `.env` files. `config/*.example.json` hold placeholders only.

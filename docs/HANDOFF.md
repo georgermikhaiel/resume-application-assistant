@@ -2,6 +2,19 @@
 
 Keep this file current: newest session first. It is the first thing a new session reads.
 
+## Session 2026-12-08 (later) — "connect Intern Insider"
+
+- Candidate asked for an Intern Insider connection. A direct account connection is not built: the site has no
+  API/integration, its terms forbid automated access, and nothing here can log in as the candidate.
+- Built instead: `assist -- find --company --role --location` resolves a listing to the employer's own posting
+  (Greenhouse/Lever/Ashby board discovery + title/location matching). Verified live: Lyft Backend/Fullstack/
+  ML/Test Automation, Stripe Toronto, Databricks; ambiguous queries list candidates; unknown company → exit 4.
+- Automatic feed: the `apply` skill reads Intern Insider **alert emails** through the Gmail connector and runs
+  `find` for each. **Waiting on the candidate: connect Gmail in Claude** (offered in chat) and make sure
+  Intern Insider job alerts are switched on in their Intern Insider settings. Not yet verified on a real alert
+  email, since Gmail is not connected; the email format is unknown until then.
+- 28 tests pass.
+
 ## Session 2026-12-08 — job application assistant CLI (v0.4.0)
 
 Branch: `claude/job-application-assistant`, pushed to GitHub (not merged into `main`; no pull request opened).

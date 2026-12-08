@@ -41,6 +41,7 @@ Open the repo in Claude Code and talk to it: share job links, ask what to apply 
 npm run assist -- init                       # creates data/local/preferences.json and profile.json from config/*.example.json
 npm run assist -- intake <employer job URL>  # Greenhouse, Lever, Ashby (add --board <company> for career pages with gh_jid)
 npm run assist -- intake --text posting.txt --company "Acme" --role "SWE Intern" --url <link> --location "Toronto, ON"
+npm run assist -- find --company "Lyft" --role "Software Engineer Intern, Backend" --location Toronto   # listing/alert → employer posting
 npm run assist -- rank                       # → data/local/shortlist.md: score, why it matches, flags
 npm run assist -- tailor <jobKey>            # → tailored one-page PDF + tailoring.md (changes, honest gaps, input needed)
 npm run assist -- prepare <jobKey> --fill    # → review.md: every answer + package hash; fills the live form, never submits
@@ -52,7 +53,7 @@ npm run assist -- status
 
 How the three steps work:
 
-1. **Find and rank.** Intern Insider has no API or integration and its Terms of Service forbid automated access (details: `docs/intern-insider.md`), so the assistant never opens it. Use Intern Insider by hand and give the assistant the employer's posting link (behind the listing's Apply button) or the posting text. Ranking uses `data/local/preferences.json` and the verified fact bank; every flag (unmet requirement, unknown eligibility, unverified technology) is shown, never hidden.
+1. **Find and rank.** Intern Insider has no API or integration and its Terms of Service forbid automated access (details: `docs/intern-insider.md`), so the assistant never opens the site. Instead it reads Intern Insider's job-alert emails in your inbox (connect the Gmail connector in Claude), takes the company, title and location from each, and `find` locates the employer's own posting on Greenhouse, Lever or Ashby. You can also name a listing ("Lyft backend intern, Toronto") or paste a link or posting text. Ranking uses `data/local/preferences.json` and the verified fact bank; every flag (unmet requirement, unknown eligibility, unverified technology) is shown, never hidden.
 2. **Tailor.** Résumés are built only from verified facts in `src/fixtures/profile.ts` through the claim ledger, rendered to a one-page PDF, measured, and compared with the base résumé for the same lane. Requirements without a verified fact are listed as honest gaps.
 3. **Prepare and submit.** Answers come only from your saved profile or answers you give for that job; work authorization, certifications, relocation and voluntary self-identification are never filled by default. Nothing is submitted until you approve the exact package (résumé bytes + every answer, identified by a hash). Each job is submitted at most once; if the result is unclear it becomes `needs-review` and is never retried automatically. Approve/submit/resolve also prompt for permission in Claude Code (`.claude/settings.json`).
 

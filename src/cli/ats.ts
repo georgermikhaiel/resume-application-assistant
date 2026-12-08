@@ -100,3 +100,64 @@ export async function fetchPosting(ref: SourceRef, options: { board?: string } =
   }
   throw new Error(`No automatic reader for ${ref.kind === "unsupported" ? ref.host : ref.kind}.`);
 }
+
+// ---------------------------------------------------------------- find an employer posting by company + title
+export interface FoundPosting { url: string; ref: SourceRef; title: string; location: string; score: number; via: string }
+
+/** Board-name guesses for a company: "Lyft, Inc." → lyft; "Wealth Simple" → wealthsimple, wealth-simple. */
+export function boardSlugs(company: string): string[] {
+  const base = company.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .replace(/\b(inc|incorporated|ltd|limited|llc|corp|corporation|co|company|technologies|technology|labs|group|canada)\b\.?/g, " ")
+    .replace(/[^a-z0-9 ]+/g, " ").trim().replace(/\s+/g, " ");
+  const words = base.split(" ").filter(Boolean);
+  return [...new Set([words.join(""), words.join("-"), words[0] ?? ""].filter(Boolean))];
+}
+
+const STOP = new Set(["intern", "internship", "co", "op", "coop", "student", "the", "and", "of", "for", "a", "summer", "winter", "fall", "spring", "2026", "2027", "2028", "term", "4", "8", "months", "month"]);
+function words(text: string): Set<string> {
+  return new Set(text.toLowerCase().replace(/full[- ]?stack/g, "fullstack")
+    .replace(/\bml\b/g, "machine learning").replace(/\bai\b/g, "artificial intelligence").replace(/\bswe\b/g, "software engineer")
+    .replace(/\bsde\b/g, "software development engineer").replace(/\bqa\b/g, "quality assurance").replace(/[^a-z0-9]+/g, " ").split(" ")
+    .filter((word) => word && !STOP.has(word)).map((word) => word.replace(/ing$/, "").replace(/er$/, "").replace(/s$/, "")));
+}
+
+/** 0..1 similarity between a wanted title and a posting title, with a bonus for matching location and term. */
+export function titleScore(wanted: string, title: string, wantedLocation = "", location = ""): number {
+  const a = words(wanted), b = words(title);
+  if (a.size === 0 || b.size === 0) return 0;
+  const shared = [...a].filter((word) => b.has(word)).length;
+  // Mostly "does the posting cover every word asked for", partly "is it the same title, not a longer one".
+  let score = 0.7 * (shared / a.size) + 0.3 * (shared / b.size);
+  const internish = /\b(intern|internship|co-?op)\b/i;
+  if (internish.test(wanted) !== internish.test(title)) score *= 0.5;
+  const term = /(winter|summer|fall|spring)\s*20\d\d/i.exec(wanted)?.[0]?.toLowerCase();
+  if (term && title.toLowerCase().includes(term)) score += 0.1;
+  const city = wantedLocation.split(",")[0].trim().toLowerCase();
+  if (city) score += location.toLowerCase().includes(city) ? 0.1 : -0.2;
+  return Math.min(1, score);
+}
+
+async function tryJson<T>(url: string): Promise<T | undefined> {
+  try { const response = await fetch(url, { headers: { accept: "application/json" } }); return response.ok ? (await response.json()) as T : undefined; } catch { return undefined; }
+}
+
+/**
+ * Looks for the employer's own posting on public Greenhouse, Lever and Ashby boards, using the company's
+ * name to guess its board. Returns candidates sorted by similarity to the wanted title.
+ */
+export async function findPostings(company: string, title: string, location = "", boards: string[] = []): Promise<FoundPosting[]> {
+  const slugs = boards.length ? boards : boardSlugs(company);
+  const found: FoundPosting[] = [];
+  await Promise.all(slugs.flatMap((slug) => [
+    tryJson<{ jobs: Array<{ id: number; title: string; location?: { name: string }; absolute_url: string }> }>(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`).then((data) => {
+      for (const job of data?.jobs ?? []) found.push({ url: `https://job-boards.greenhouse.io/${slug}/jobs/${job.id}`, ref: { kind: "greenhouse", board: slug, jobId: String(job.id) }, title: job.title, location: job.location?.name ?? "", score: titleScore(title, job.title, location, job.location?.name), via: `greenhouse:${slug}` });
+    }),
+    tryJson<Array<{ id: string; text: string; hostedUrl: string; categories?: { location?: string } }>>(`https://api.lever.co/v0/postings/${slug}?mode=json`).then((data) => {
+      for (const job of Array.isArray(data) ? data : []) found.push({ url: job.hostedUrl, ref: { kind: "lever", site: slug, postingId: job.id }, title: job.text, location: job.categories?.location ?? "", score: titleScore(title, job.text, location, job.categories?.location), via: `lever:${slug}` });
+    }),
+    tryJson<{ jobs: Array<{ id: string; title: string; location: string; jobUrl: string }> }>(`https://api.ashbyhq.com/posting-api/job-board/${slug}`).then((data) => {
+      for (const job of data?.jobs ?? []) found.push({ url: job.jobUrl, ref: { kind: "ashby", org: slug, postingId: job.id }, title: job.title, location: job.location, score: titleScore(title, job.title, location, job.location), via: `ashby:${slug}` });
+    }),
+  ]));
+  return found.filter((item) => item.score > 0.3).sort((a, b) => b.score - a.score).slice(0, 5);
+}
