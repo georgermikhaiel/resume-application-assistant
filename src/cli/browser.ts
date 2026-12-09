@@ -165,6 +165,9 @@ export async function fillApplication(options: { url: string; answers: PlannedAn
         detail = `Confirmation shown at ${page.url()}`;
         break;
       }
+      // Greenhouse's "confirm you're a human" step: an emailed code must be typed before the application is
+      // sent. That is a check for a person, so the assistant stops here and the candidate finishes by hand.
+      if (/verification code was sent|enter the \d+-character code|security code/i.test(text)) { detail = "The employer asked for an emailed security code to confirm a human is applying. The application was NOT sent; the assistant does not complete human checks. Finish it in your own browser."; break; }
       const challenge = await page.evaluate(() => Boolean(document.querySelector("iframe[src*='recaptcha/api2/bframe'], iframe[title*='challenge']")));
       if (challenge) { detail = "A CAPTCHA challenge appeared after clicking submit. The assistant does not solve CAPTCHAs; finish this one in your own browser."; break; }
       const errors = await page.evaluate(() => Array.from(document.querySelectorAll("[class*='error'], [role=alert]")).map((node) => (node as HTMLElement).innerText.trim()).filter(Boolean).slice(0, 5));

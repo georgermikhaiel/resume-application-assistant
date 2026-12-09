@@ -23,6 +23,12 @@ Keep this file current: newest session first. It is the first thing a new sessio
 - Cresta Forward Deployed Engineering Intern (greenhouse-cresta-5106468008) is fully prepared (0 open
   questions, live form filled, no CAPTCHA) and waits for the candidate's approval. Allowed
   grnhse-prod-jben-us-east-1.s3.amazonaws.com so the résumé upload works from the cloud.
+- First real submit (Cresta, approved by the candidate): attempt 1 refused, "Please complete the reCAPTCHA"
+  (recaptcha host blocked). Allowed www.recaptcha.net + www.gstatic.com; attempt 2 then hit Greenhouse's
+  human check: "A verification code was sent to <email> ... enter the 8-character code to confirm you're a
+  human". Not entered (a human check; rule 5), so NOT sent. Ledger: needs-review. Conclusion: Greenhouse
+  submissions from a cloud browser end at a human check; the working flow is prepare everything, the candidate
+  clicks submit in their own browser (or runs the assistant headed on their laptop), then record it.
 - Steel (Ashby) and the other Lever/Ashby jobs cannot be filled yet: only Greenhouse forms are automated.
 
 ## Daily scheduled scan (set up 2026-12-08)
