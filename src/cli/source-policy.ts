@@ -49,3 +49,6 @@ export function classifyJobUrl(raw: string): SourceRef {
   }
   return { kind: "unsupported", host };
 }
+
+/** For a tracker row whose only link is an Intern Insider listing. */
+export const BLOCKED_SOURCE_LEAD_NOTE = "Intern Insider link only; open it yourself, or put the employer's link in the sheet";

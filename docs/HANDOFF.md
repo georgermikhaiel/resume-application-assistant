@@ -2,6 +2,22 @@
 
 Keep this file current: newest session first. It is the first thing a new session reads.
 
+## Session 2026-12-09 — tracker sheet + startups
+
+- Candidate's tracker: Google Sheet "George's Internship Application Tracker" (owned by their university
+  account, shared with the account Claude's Drive connector uses; tabs Dashboard, Applications, Job Leads,
+  Lists). Read-only for the connector (canEdit false), so write-back is paste rows from `tracker export`.
+- New `tracker sync [--file x.xlsx]` / `tracker export`; `src/cli/xlsx.ts` reads the .xlsx export with no
+  dependency. discover and rank skip anything in Applications or a lead marked Applied/Skip/Closed; the same
+  job behind two links (employer page ?gh_jid= vs Greenhouse board) is matched by job id.
+- First sync: 118 applications, 172 open leads → 11 imported (still open), 21 closed (gone from the board;
+  should be marked Closed), 140 to apply by hand (mostly Workday and company career sites).
+- config/boards.json: 40 → 95 boards; added ~55 Canadian startups/scale-ups found on their public boards
+  (Cresta, Steel, Kepler, Waabi, Magnet Forensics, EQ Bank, Clutch, StackAdapt, Neo, KOHO, 7shifts, ...),
+  with display names in `names`. Discover now finds 44 Canadian student roles.
+- Not built: reading Workday postings (public JSON API exists, but each tenant host would need allowing).
+- Still waiting on: phone, postal code, Canada work authorization, relocation; then per-job answers.
+
 ## Daily scheduled scan (set up 2026-12-08)
 
 - Scheduled task "Daily internship scan" (trig_01G3Xi1MExji4wjbDoEe2dwb), 06:47 America/Edmonton, fresh

@@ -147,3 +147,51 @@ export function transitionApplicationStatus(
     appliedAt: nextStatus === "applied" ? now.toISOString() : application.appliedAt,
   };
 }
+
+// ---------------------------------------------------------------- the candidate's own tracker spreadsheet
+/** Job Leads statuses that mean "still worth applying to" (from the sheet's Lists tab). */
+export const OPEN_LEAD_STATUSES = ["New", "Apply Soon", "Maybe"];
+
+/** The sheet's names for the résumé lanes (its Lists tab). */
+export const LANE_SHEET_NAMES: Record<string, string> = {
+  software: "Software Development and Software Engineering",
+  "data-ml": "Data Science and Machine Learning",
+  qa: "QA and Test Automation",
+  general: "General Technical",
+};
+
+/**
+ * Finds a posting in the tracker. `atsKey` turns a link into a stable job id (e.g. greenhouse:123), so the
+ * same job behind two different links (an employer page with ?gh_jid= and the Greenhouse board) still matches.
+ */
+export function findInTracker(
+  snapshot: TrackerSnapshot,
+  posting: { company: string; role: string; url: string },
+  atsKey: (url: string) => string | undefined,
+  sheets: TrackerSheetName[] = ["Applications", "Job Leads"],
+): TrackerMatch | undefined {
+  const scoped: TrackerSnapshot = { ...snapshot, sheets: snapshot.sheets.filter((sheet) => sheets.includes(sheet.name)) };
+  const direct = checkTracker(posting, scoped).matches[0];
+  if (direct) return direct;
+  const key = atsKey(posting.url);
+  if (!key) return undefined;
+  for (const sheet of scoped.sheets) {
+    for (const row of sheet.rows) {
+      if (row.values.Link && atsKey(row.values.Link) === key) return { sheet: sheet.name, row, reason: "direct-link" };
+    }
+  }
+  return undefined;
+}
+
+/** Open Job Leads rows that are not already in Applications. */
+export function openLeads(snapshot: TrackerSnapshot, atsKey: (url: string) => string | undefined): TrackerRow[] {
+  const leads = snapshot.sheets.find((sheet) => sheet.name === "Job Leads")?.rows ?? [];
+  return leads.filter((row) => OPEN_LEAD_STATUSES.includes(row.values.Status ?? "")
+    && !findInTracker(snapshot, { company: row.values.Company ?? "", role: row.values.Role ?? "", url: row.values.Link ?? "" }, atsKey, ["Applications"]));
+}
+
+/** Rows as tab-separated text in the sheet's own column order, ready to paste below its last row. */
+export function rowsAsTsv(headers: string[], records: Array<Record<string, string>>): string {
+  const clean = (value: string) => value.replace(/[\t\r\n]+/g, " ").trim();
+  return records.map((record) => headers.map((header) => clean(record[header] ?? "")).join("\t")).join("\n");
+}

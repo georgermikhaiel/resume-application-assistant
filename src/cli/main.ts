@@ -9,11 +9,13 @@ import type { JobPosting, ResumeDraft } from "../domain/models.js";
 import { validateResumeDraft, type PreviewMetrics } from "../domain/one-page-validation.js";
 import { approveAllClaims, generateDraft } from "../domain/resume-engine.js";
 import { diffResumes } from "../domain/resume-diff.js";
+import { findInTracker, LANE_SHEET_NAMES, openLeads, rowsAsTsv, trackerSheetFromValues, type TrackerSnapshot } from "../domain/tracker.js";
 import { FACT_BANK } from "../fixtures/profile.js";
-import { fetchPosting, findPostings, listBoard, type BoardListing } from "./ats.js";
+import { COMPANY_NAMES, fetchPosting, findPostings, listBoard, type BoardListing } from "./ats.js";
 import { fillApplication, renderPdf, SubmitNotAttempted } from "./browser.js";
 import { renderResumeHtml } from "./resume-html.js";
-import { BLOCKED_SOURCE_REFERENCE_NOTE, classifyJobUrl, INTERN_INSIDER_REFUSAL } from "./source-policy.js";
+import { readXlsx } from "./xlsx.js";
+import { BLOCKED_SOURCE_LEAD_NOTE, BLOCKED_SOURCE_REFERENCE_NOTE, classifyJobUrl, INTERN_INSIDER_REFUSAL } from "./source-policy.js";
 import { DATA, ROOT, jobDir, listJobKeys, loadLedger, loadPreferences, loadProfile, readJson, saveLedger, sha256, writeJson, writeText } from "./store.js";
 
 type Flags = Record<string, string | boolean>;
@@ -102,8 +104,10 @@ async function discover(flags: Flags): Promise<void> {
   const excluded = (title: string) => prefs.excludeTitleWords.some((word) => new RegExp(`(?<![A-Za-z])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z])`, "i").test(title));
   const matches: BoardListing[] = lists.flat().filter((job) => STUDENT_ROLE.test(job.title) && inCountry(job.location) && !excluded(job.title) && !/high school/i.test(job.title));
   const known = new Set(listJobKeys());
-  let added = 0;
+  const tracker = loadTracker();
+  let added = 0, alreadyApplied = 0;
   for (const job of matches) {
+    if (tracker && alreadyHandled(tracker, { company: job.company, role: job.title, url: job.url })) { alreadyApplied += 1; continue; }
     const key = job.ref.kind === "greenhouse" ? `greenhouse-${job.ref.board}-${job.ref.jobId}` : job.ref.kind === "lever" ? `lever-${job.ref.site}-${job.ref.postingId}` : job.ref.kind === "ashby" ? `ashby-${job.ref.org}-${job.ref.postingId}` : "";
     if (known.has(key)) continue;
     try {
@@ -114,7 +118,7 @@ async function discover(flags: Flags): Promise<void> {
     } catch (error) { console.log(`  skipped ${job.company} — ${job.title}: ${error instanceof Error ? error.message : error}`); }
   }
   const scanned = lists.reduce((total, list) => total + list.length, 0);
-  console.log(`Scanned ${lists.length} employer boards (${scanned} open postings): ${matches.length} student roles in ${prefs.countries.join("/")}, ${added} new.\n`);
+  console.log(`Scanned ${lists.length} employer boards (${scanned} open postings): ${matches.length} student roles in ${prefs.countries.join("/")}, ${added} new${tracker ? `, ${alreadyApplied} already applied to or skipped in your tracker` : ""}.\n`);
   rank([]);
 }
 
@@ -123,8 +127,10 @@ function flagIcon(severity: string): string { return severity === "blocker" ? "�
 
 function rank(positional: string[]): void {
   const prefs = loadPreferences();
-  const keys = positional.length ? positional : listJobKeys();
-  const postings = keys.map(loadPosting);
+  const tracker = loadTracker();
+  const all = (positional.length ? positional : listJobKeys()).map(loadPosting);
+  const applied = tracker && !positional.length ? all.filter((posting) => alreadyHandled(tracker, posting)) : [];
+  const postings = all.filter((posting) => !applied.includes(posting));
   const reports = rankPostings(postings, FACT_BANK, prefs);
   const lines = [`# Shortlist — ${new Date().toISOString().slice(0, 10)}`, "", "Deterministic ranking from `npm run assist -- rank`. Score = role (35) + verified skills (30) + term (15) + location (10). Any ⛔ blocker sets the verdict to skip.", "", "| # | Verdict | Score | Job | Posted | Key |", "|---|---|---|---|---|---|"];
   const recentCutoff = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
@@ -141,6 +147,7 @@ function rank(positional: string[]): void {
   const path = join(DATA, "shortlist.md");
   writeText(path, `${lines.join("\n")}\n`);
   console.log(lines.slice(4, 6 + reports.length).join("\n"));
+  if (applied.length) console.log(`\n${applied.length} saved posting(s) left out: already applied to or skipped in your tracker (${applied.map((posting) => posting.company).join(", ")}).`);
   console.log(`\nFull write-up: ${rel(path)}`);
 }
 
@@ -320,6 +327,150 @@ function resolve(positional: string[], flags: Flags): void {
   console.log(`${jobKey} resolved as ${status}.`);
 }
 
+// ---------------------------------------------------------------- the candidate's tracker spreadsheet
+const TRACKER_DIR = join(DATA, "tracker");
+const TRACKER_FILE = join(TRACKER_DIR, "tracker.xlsx");
+
+/** Stable id for a job link on a supported job board, so two links to the same job match. */
+function atsKey(url: string): string | undefined {
+  try {
+    const ref = classifyJobUrl(url);
+    if (ref.kind === "greenhouse" && ref.jobId) return `greenhouse:${ref.jobId}`;
+    if (ref.kind === "lever") return `lever:${ref.postingId}`;
+    if (ref.kind === "ashby") return `ashby:${ref.postingId}`;
+  } catch { /* not a URL */ }
+  return undefined;
+}
+
+let trackerCache: { snapshot: TrackerSnapshot; headers: Record<string, string[]> } | null | undefined;
+function readTracker(): { snapshot: TrackerSnapshot; headers: Record<string, string[]> } | undefined {
+  if (trackerCache === undefined) {
+    if (!existsSync(TRACKER_FILE)) { trackerCache = null; return undefined; }
+    const sheets = readXlsx(TRACKER_FILE);
+    const applications = trackerSheetFromValues("Applications", sheets.Applications ?? []);
+    const leads = trackerSheetFromValues("Job Leads", sheets["Job Leads"] ?? []);
+    trackerCache = { snapshot: { spreadsheetId: "local-export", spreadsheetTitle: "tracker.xlsx", sheets: [applications, leads], readAt: new Date().toISOString() }, headers: { Applications: applications.headers, "Job Leads": leads.headers } };
+  }
+  return trackerCache ?? undefined;
+}
+function loadTracker(): TrackerSnapshot | undefined { return readTracker()?.snapshot; }
+
+/** In Applications (any status), or a Job Leads row the candidate marked Applied, Skip or Closed. */
+function alreadyHandled(tracker: TrackerSnapshot, posting: { company: string; role: string; url: string }): boolean {
+  if (findInTracker(tracker, posting, atsKey, ["Applications"])) return true;
+  const lead = findInTracker(tracker, posting, atsKey, ["Job Leads"]);
+  return Boolean(lead && ["Applied", "Skip", "Closed"].includes(lead.row.values.Status ?? ""));
+}
+
+async function inBatches<T>(items: T[], size: number, work: (item: T) => Promise<void>): Promise<void> {
+  for (let index = 0; index < items.length; index += size) await Promise.all(items.slice(index, index + size).map(work));
+}
+
+/**
+ * tracker sync: reads the candidate's tracker (an .xlsx export of their Google Sheet), then brings in every
+ * open Job Leads row that isn't already in Applications. Rows on Greenhouse/Lever/Ashby are fetched (which
+ * also shows whether they are still open); other rows are looked up by company + role on those boards;
+ * the rest (Workday, company career sites) are listed for applying by hand.
+ */
+async function trackerSync(flags: Flags): Promise<void> {
+  const file = str(flags, "file");
+  if (file) { writeText(TRACKER_FILE, ""); copyFileSync(file, TRACKER_FILE); trackerCache = undefined; }
+  const snapshot = loadTracker();
+  if (!snapshot) throw new Error(`No tracker at ${rel(TRACKER_FILE)}. Export the Google Sheet as .xlsx and pass --file <path> (Claude does this with the Google Drive connector).`);
+  const [applications, leadsSheet] = snapshot.sheets;
+  const leads = openLeads(snapshot, atsKey);
+  const imported: string[] = [], closed: string[] = [], manual: string[] = [];
+  const known = new Set(listJobKeys());
+  const line = (row: Record<string, string>) => `${row.Company} — ${row.Role}${row.Priority ? ` · ${row.Priority}` : ""}${row.Deadline ? ` · deadline ${row.Deadline}` : ""}`;
+  await inBatches(leads, 6, async ({ values: row }) => {
+    let ref: ReturnType<typeof classifyJobUrl> | undefined;
+    try { ref = row.Link ? classifyJobUrl(row.Link) : undefined; } catch { ref = undefined; }
+    try {
+      if (ref && (ref.kind === "greenhouse" || ref.kind === "lever" || ref.kind === "ashby") && (ref.kind !== "greenhouse" || ref.board)) {
+        const result = await fetchPosting(ref);
+        if (row.Company) result.posting.company = row.Company;
+        save(result.posting, result.questions);
+        imported.push(`${line(row)} → \`${result.posting.id}\``);
+        return;
+      }
+      if (ref?.kind === "intern-insider") { manual.push(`${line(row)} — ${BLOCKED_SOURCE_LEAD_NOTE}`); return; }
+      if (row.Company && row.Role) {
+        const [best, second] = await findPostings(row.Company, row.Role, row.Location ?? "");
+        if (best && best.score >= 0.75 && (!second || best.score - second.score >= 0.15)) {
+          const result = await fetchPosting(best.ref);
+          if (row.Company) result.posting.company = row.Company;
+          save(result.posting, result.questions);
+          imported.push(`${line(row)} → \`${result.posting.id}\` (found on ${best.via})`);
+          return;
+        }
+      }
+      manual.push(`${line(row)} — ${row.Link || "no link"}`);
+    } catch (error) {
+      closed.push(`${line(row)} — ${error instanceof Error ? error.message.slice(0, 80) : "unreadable"} — ${row.Link}`);
+    }
+  });
+  function save(posting: JobPosting, questions: FormQuestion[]): void {
+    writeJson(join(jobDir(posting.id), "posting.json"), posting);
+    if (questions.length) writeJson(join(jobDir(posting.id), "questions.json"), questions);
+  }
+  const fresh = imported.filter((item) => !known.has(/`([^`]+)`/.exec(item)?.[1] ?? "")).length;
+  const report = [
+    `# Tracker sync — ${new Date().toISOString().slice(0, 10)}`, "",
+    `Read ${applications.rows.length} Applications rows and ${leadsSheet.rows.length} Job Leads rows. ${leads.length} leads are open (New / Apply Soon / Maybe) and not yet in Applications.`, "",
+    `## Imported — can be ranked, tailored and prepared here (${imported.length})`, ...imported.sort().map((item) => `- ${item}`), "",
+    `## Closed or unreadable — posting no longer on the employer's board (${closed.length})`, "Mark these Closed in the sheet.", ...closed.sort().map((item) => `- ${item}`), "",
+    `## Apply by hand — employer site the assistant can't fill (Workday, company career pages) (${manual.length})`, "The assistant can still tailor a résumé for these: save the posting text and run `intake --text`.", ...manual.sort().map((item) => `- ${item}`), "",
+  ].join("\n");
+  const path = join(TRACKER_DIR, "sync-report.md");
+  writeText(path, report);
+  console.log(`Tracker: ${applications.rows.length} applications, ${leads.length} open leads → ${imported.length} imported (${fresh} new), ${closed.length} closed, ${manual.length} to apply by hand.\nReport: ${rel(path)}\n`);
+  rank([]);
+}
+
+/**
+ * tracker export: rows to paste into the tracker. Applications rows for applications the assistant submitted
+ * (or that await review), Job Leads rows for ranked postings the sheet doesn't have yet.
+ */
+function trackerExport(): void {
+  const tracker = readTracker();
+  if (!tracker) throw new Error(`No tracker at ${rel(TRACKER_FILE)}. Run tracker sync --file <export.xlsx> first.`);
+  const today = new Date().toISOString().slice(0, 10);
+  const ledger = loadLedger();
+  const appRows: Array<Record<string, string>> = [];
+  for (const entry of ledger.entries.filter((item) => ["submitting", "submitted", "needs-review"].includes(item.status))) {
+    if (findInTracker(tracker.snapshot, entry, atsKey, ["Applications"])) continue;
+    const posting = loadPosting(entry.jobKey);
+    const attempt = entry.attempts[entry.attempts.length - 1];
+    appRows.push({
+      Company: posting.company, Role: posting.role, Status: "Applied", "Applied Date": (attempt?.at ?? today).slice(0, 10),
+      Location: posting.location, Term: posting.term, "Résumé Used": LANE_SHEET_NAMES[readJsonIf<MatchReport>(join(jobDir(entry.jobKey), "match.json"))?.lane ?? ""] ?? "",
+      Link: posting.url, "Last Update": today,
+      "Next Action": entry.status === "submitted" ? "Wait for response" : "Check email/portal: submission outcome unclear",
+      Notes: entry.confirmation ? `Submitted by the assistant. Confirmation: ${entry.confirmation.text.slice(0, 200)}` : `Submitted by the assistant; outcome ${entry.status}.`,
+      Source: "Assistant",
+    });
+  }
+  const leadRows: Array<Record<string, string>> = [];
+  for (const key of listJobKeys()) {
+    const match = readJsonIf<MatchReport>(join(jobDir(key), "match.json"));
+    if (!match || match.verdict === "skip") continue;
+    const posting = loadPosting(key);
+    if (findInTracker(tracker.snapshot, posting, atsKey)) continue;
+    leadRows.push({
+      Company: posting.company, Role: posting.role, Fit: `${match.score}/90. ${match.reasons.slice(0, 2).join(" ")}`,
+      Priority: match.score >= 75 ? "Very High" : match.score >= 68 ? "High" : match.score >= 60 ? "Medium-High" : "Medium",
+      Location: posting.location, Term: posting.term, Deadline: posting.deadline, Posted: posting.posted, "Date Found": today,
+      "Résumé": LANE_SHEET_NAMES[match.lane] ?? "", Link: posting.url, Status: "New",
+      Notes: match.flags.length ? `Check: ${match.flags.map((flag) => flag.text).join("; ").slice(0, 300)}` : "Found by the assistant.",
+    });
+  }
+  writeText(join(TRACKER_DIR, "paste-applications.tsv"), rowsAsTsv(tracker.headers.Applications, appRows));
+  writeText(join(TRACKER_DIR, "paste-job-leads.tsv"), rowsAsTsv(tracker.headers["Job Leads"], leadRows));
+  console.log(`${appRows.length} Applications row(s) → ${rel(join(TRACKER_DIR, "paste-applications.tsv"))}\n${leadRows.length} Job Leads row(s) → ${rel(join(TRACKER_DIR, "paste-job-leads.tsv"))}\nPaste each into the first empty row of that tab (columns are in the sheet's order).`);
+}
+
+function readJsonIf<T>(path: string): T | undefined { return existsSync(path) ? readJson<T>(path) : undefined; }
+
 function status(): void {
   const ledger = loadLedger();
   const keys = listJobKeys();
@@ -345,11 +496,15 @@ const HELP = `Job application assistant (data in ${DATA})
   approve <jobKey> --hash H --statement S Record the candidate's explicit approval of package H
   submit <jobKey>                         Submit an approved, unchanged package once; records the outcome
   resolve <jobKey> --submitted|--not-submitted --note N   Settle an unclear outcome
-  status                                  List jobs and their stage`;
+  status                                  List jobs and their stage
+  tracker sync [--file export.xlsx]       Read your tracker sheet: import open Job Leads, skip what's in Applications, rank
+  tracker export                          Rows to paste into the tracker (new applications + new leads), as TSV`;
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const { positional, flags } = parseArgs(rest);
+  const boardsFile = join(ROOT, "config/boards.json");
+  if (existsSync(boardsFile)) Object.assign(COMPANY_NAMES, readJson<{ names?: Record<string, string> }>(boardsFile).names ?? {});
   switch (command) {
     case "intake": return intake(positional, flags);
     case "find": return find(flags);
@@ -361,6 +516,7 @@ async function main(): Promise<void> {
     case "submit": return submit(positional);
     case "resolve": return resolve(positional, flags);
     case "status": return status();
+    case "tracker": return positional[0] === "export" ? trackerExport() : positional[0] === "sync" ? trackerSync(flags) : console.log("Usage: tracker sync [--file export.xlsx] | tracker export");
     case "init": {
       for (const name of ["preferences", "profile"]) {
         const target = join(DATA, `${name}.json`);

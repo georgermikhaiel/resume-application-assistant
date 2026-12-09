@@ -11,7 +11,15 @@ candidate for the values (do not fill unknowns yourself; leave them `null`).
 
 ## 1. Find and rank
 
-**Default: scan employers directly (no accounts, no connectors).** `npm run assist -- discover` scans the
+**First: the candidate's tracker sheet.** With the Google Drive connector, search for the spreadsheet titled
+"George's Internship Application Tracker", download it with `exportMimeType`
+`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, then run
+`npm run assist -- tracker sync --file <downloaded path>` (it copies it to git-ignored data/local/tracker/).
+This imports open Job Leads, reports closed ones, lists those to apply by hand, and makes `discover` and
+`rank` skip anything already in Applications or marked Applied/Skip/Closed. The connector cannot edit that
+sheet (canEdit false): after applying, run `tracker export` and give the candidate the paste rows.
+
+**Then: scan employers directly (no accounts).** `npm run assist -- discover` scans the
 public job boards listed in `config/boards.json` for intern/co-op roles in the candidate's countries, saves
 new ones and ranks everything. Run it at the start of a session. To widen coverage, add employers' board
 names to `config/boards.json` (check a board exists: Greenhouse `boards-api.greenhouse.io/v1/boards/<name>/jobs`,

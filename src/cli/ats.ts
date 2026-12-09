@@ -79,7 +79,7 @@ export async function fetchPosting(ref: SourceRef, options: { board?: string } =
     const job = await getJson<{ id: string; text: string; hostedUrl: string; applyUrl: string; createdAt: number; categories: { location?: string; commitment?: string }; descriptionPlain?: string; lists?: Array<{ text: string; content: string }>; additionalPlain?: string }>(`https://api.lever.co/v0/postings/${encodeURIComponent(ref.site)}/${encodeURIComponent(ref.postingId)}`);
     const description = [job.descriptionPlain ?? "", ...(job.lists ?? []).map((list) => `${list.text}\n${htmlToText(list.content)}`), job.additionalPlain ?? ""].join("\n\n").trim();
     const posting: JobPosting = {
-      id: `lever-${ref.site}-${job.id}`, company: ref.site, role: job.text, location: job.categories.location ?? "", term: postingTerms(job.text, description).join(", "),
+      id: `lever-${ref.site}-${job.id}`, company: companyName(ref.site), role: job.text, location: job.categories.location ?? "", term: postingTerms(job.text, description).join(", "),
       deadline: "", posted: new Date(job.createdAt).toISOString().slice(0, 10), url: job.hostedUrl, description, source: "lever",
       ats: { kind: "lever", board: ref.site, jobId: job.id, applyUrl: job.applyUrl },
     };
@@ -92,13 +92,19 @@ export async function fetchPosting(ref: SourceRef, options: { board?: string } =
     if (!job) throw new Error(`Ashby posting ${ref.postingId} is not on ${ref.org}'s public board; it may have closed.`);
     const description = job.descriptionPlain ?? htmlToText(job.descriptionHtml ?? "");
     const posting: JobPosting = {
-      id: `ashby-${ref.org}-${job.id}`, company: ref.org, role: job.title, location: `${job.location}${job.isRemote ? " (Remote)" : ""}`, term: postingTerms(job.title, description).join(", "),
+      id: `ashby-${ref.org}-${job.id}`, company: companyName(ref.org), role: job.title, location: `${job.location}${job.isRemote ? " (Remote)" : ""}`, term: postingTerms(job.title, description).join(", "),
       deadline: "", posted: job.publishedAt.slice(0, 10), url: job.jobUrl, description, source: "ashby",
       ats: { kind: "ashby", board: ref.org, jobId: job.id, applyUrl: job.applyUrl },
     };
     return { posting, questions: [], raw: job };
   }
   throw new Error(`No automatic reader for ${ref.kind === "unsupported" ? ref.host : ref.kind}.`);
+}
+
+/** Display names for Lever/Ashby boards, whose APIs give only the board's slug (filled from config/boards.json). */
+export const COMPANY_NAMES: Record<string, string> = {};
+export function companyName(slug: string): string {
+  return COMPANY_NAMES[slug] ?? slug.replace(/\.(com|tech|io|ai)$/, "").split(/[-_.]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
 // ---------------------------------------------------------------- find an employer posting by company + title
@@ -173,8 +179,8 @@ export async function listBoard(kind: "greenhouse" | "lever" | "ashby", slug: st
   }
   if (kind === "lever") {
     const data = await tryJson<Array<{ id: string; text: string; hostedUrl: string; categories?: { location?: string } }>>(`https://api.lever.co/v0/postings/${slug}?mode=json`);
-    return (Array.isArray(data) ? data : []).map((job) => ({ url: job.hostedUrl, ref: { kind, site: slug, postingId: job.id }, company: slug, title: job.text, location: job.categories?.location ?? "" }));
+    return (Array.isArray(data) ? data : []).map((job) => ({ url: job.hostedUrl, ref: { kind, site: slug, postingId: job.id }, company: companyName(slug), title: job.text, location: job.categories?.location ?? "" }));
   }
   const data = await tryJson<{ jobs: Array<{ id: string; title: string; location: string; jobUrl: string; isRemote?: boolean }> }>(`https://api.ashbyhq.com/posting-api/job-board/${slug}`);
-  return (data?.jobs ?? []).map((job) => ({ url: job.jobUrl, ref: { kind, org: slug, postingId: job.id }, company: slug, title: job.title, location: `${job.location}${job.isRemote ? " (Remote)" : ""}` }));
+  return (data?.jobs ?? []).map((job) => ({ url: job.jobUrl, ref: { kind, org: slug, postingId: job.id }, company: companyName(slug), title: job.title, location: `${job.location}${job.isRemote ? " (Remote)" : ""}` }));
 }
