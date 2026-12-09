@@ -201,3 +201,15 @@ test("'volunteer work' as past experience does not mark a role unpaid", () => {
   const unpaid = matchPosting(posting({ description: "This is an unpaid internship." }), FACT_BANK, PREFS);
   assert.ok(unpaid.flags.some((flag) => flag.severity === "blocker" && /unpaid/.test(flag.text)));
 });
+
+test("a saved Yes maps to the single affirmative statement option, never a hedge", () => {
+  const profile = { ...PROFILE, savedAnswers: [{ match: "relocat", answer: "Yes" }, { match: "work authori", answer: "Yes" }] };
+  const [relocate, auth, unclear] = planAnswers([
+    q("r", "Will you relocate to Toronto?", "single-select", ["I am willing to relocate before starting employment.", "I am not willing to relocate before starting employment.", "I already reside within commutable distance to Toronto."]),
+    q("w", "Work Authorization", "single-select", ["I am authorized to work for any employer in the country.", "I require/will require sponsorship.", "My status to work is unknown."]),
+    q("u", "Relocation preference", "single-select", ["I prefer Toronto", "I prefer Vancouver"]),
+  ], profile, "r.pdf");
+  assert.equal(relocate.value, "I am willing to relocate before starting employment.");
+  assert.equal(auth.value, "I am authorized to work for any employer in the country.");
+  assert.equal(unclear.status, "needs-input");
+});

@@ -16,7 +16,14 @@ Keep this file current: newest session first. It is the first thing a new sessio
   (Cresta, Steel, Kepler, Waabi, Magnet Forensics, EQ Bank, Clutch, StackAdapt, Neo, KOHO, 7shifts, ...),
   with display names in `names`. Discover now finds 44 Canadian student roles.
 - Not built: reading Workday postings (public JSON API exists, but each tenant host would need allowing).
-- Still waiting on: phone, postal code, Canada work authorization, relocation; then per-job answers.
+- Same day, later: the candidate gave phone, postal code, Canada work authorization and relocation (kept only in
+  git-ignored data/local; the daily task's prompt carries authorization/relocation, not phone/postal). A Google
+  Sheets connector became available and can edit the tracker: marked the 21 closed leads Closed and appended
+  15 new leads (score >= 50). Statement-style options ("I am willing to relocate...") now take a saved Yes/No.
+- Cresta Forward Deployed Engineering Intern (greenhouse-cresta-5106468008) is fully prepared (0 open
+  questions, live form filled, no CAPTCHA) and waits for the candidate's approval. Allowed
+  grnhse-prod-jben-us-east-1.s3.amazonaws.com so the résumé upload works from the cloud.
+- Steel (Ashby) and the other Lever/Ashby jobs cannot be filled yet: only Greenhouse forms are automated.
 
 ## Daily scheduled scan (set up 2026-12-08)
 

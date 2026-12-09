@@ -87,12 +87,31 @@ function builtIn(question: FormQuestion, profile: ApplicantProfile, resumePath: 
   if (name === "country" || /^country\b/i.test(label)) return { value: contact.country, source: "profile.contact.country" };
   if (/zip|postal/i.test(label)) return contact.postalCode ? { value: contact.postalCode, source: "profile.contact.postalCode" } : "needs-input";
   if (/graduat/i.test(label)) return { value: profile.education.expectedGraduation, source: "profile.education.expectedGraduation", candidates: graduationCandidates(profile.education.expectedGraduation) };
+  if (/^(current |name of )?(university|school|college|institution)\b/i.test(label) && question.kind === "text") return { value: profile.education.school, source: "profile.education.school" };
   if (/currently (attending|enrolled)|attending a (university|college)/i.test(label)) {
     const country = /canada/i.test(label) ? "canada" : undefined;
     const yes = profile.education.currentlyEnrolled && (!country || profile.education.country.toLowerCase() === country);
     return { value: yes ? "Yes" : "No", source: "profile.education" };
   }
   return undefined;
+}
+
+/**
+ * A saved Yes/No against options written as statements ("I am willing to relocate…" / "I am not willing…" /
+ * "I already reside…"): Yes picks the one first-person statement with no negation or hedge, No the one
+ * negated statement. Anything less clear-cut stays needs-input.
+ */
+function yesNoStatement(question: FormQuestion, value: string): string | undefined {
+  const answer = value.trim().toLowerCase();
+  if (answer !== "yes" && answer !== "no") return undefined;
+  const statements = question.options.map((option) => option.label).filter((label) => /^i\b/i.test(label.trim()));
+  if (statements.length < 2) return undefined;
+  const negative = /\b(not|n't|no longer|require|will require|unknown|unsure|decline)\b/i;
+  const alreadyThere = /\balready\b/i;
+  const picks = answer === "yes"
+    ? statements.filter((label) => !negative.test(label) && !alreadyThere.test(label))
+    : statements.filter((label) => /\b(not|n't)\b/i.test(label));
+  return picks.length === 1 ? picks[0] : undefined;
 }
 
 export function planAnswers(questions: FormQuestion[], profile: ApplicantProfile, resumePath: string, overrides: Record<string, string> = {}): PlannedAnswer[] {
@@ -106,6 +125,8 @@ export function planAnswers(questions: FormQuestion[], profile: ApplicantProfile
           const option = chooseOption(question, candidate);
           if (option) return { ...base, status: "answered", value: option, source: resolution.source, note: resolution.note };
         }
+        const statement = yesNoStatement(question, resolution.value);
+        if (statement) return { ...base, status: "answered", value: statement, source: resolution.source, note: `${resolution.note ? `${resolution.note}. ` : ""}"${resolution.value}" mapped to the only matching statement.` };
         return { ...base, status: "needs-input", note: `Saved value "${resolution.value}" does not match any option.` };
       }
       return { ...base, status: "answered", value: resolution.value, source: resolution.source, note: resolution.note };
