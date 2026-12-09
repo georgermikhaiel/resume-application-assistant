@@ -222,3 +222,10 @@ test("course enrolment is not answered from university enrolment", () => {
   assert.equal(course.status, "needs-input");
   assert.equal(school.value, "Yes");
 });
+
+test("without a personal website, optional link boxes stay empty instead of repeating GitHub", () => {
+  const profile = { ...PROFILE, contact: { ...PROFILE.contact, website: null, github: "https://github.com/x" } };
+  const [optional, required] = planAnswers([q("p", "Portfolio URL", "text", [], false), q("w", "Website", "text", [], true)], profile, "r.pdf");
+  assert.equal(optional.status, "skipped-optional");
+  assert.equal(required.value, "https://github.com/x");
+});

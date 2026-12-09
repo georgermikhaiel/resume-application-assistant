@@ -96,7 +96,11 @@ function builtIn(question: FormQuestion, profile: ApplicantProfile, resumePath: 
   if (name === "phone" || /^phone|mobile/i.test(label)) return contact.phone ? { value: contact.phone, source: "profile.contact.phone" } : "needs-input";
   if (/linkedin/i.test(label)) return contact.linkedin ? { value: contact.linkedin, source: "profile.contact.linkedin" } : "needs-input";
   if (/github/i.test(label)) return contact.github ? { value: contact.github, source: "profile.contact.github" } : "needs-input";
-  if (/website|portfolio/i.test(label)) return contact.website ?? contact.github ? { value: (contact.website ?? contact.github) as string, source: "profile.contact.website" } : "needs-input";
+  if (/website|portfolio/i.test(label)) {
+    if (contact.website) return { value: contact.website, source: "profile.contact.website" };
+    // No personal site: offer GitHub only where the form insists, rather than repeating it in every optional link box.
+    return question.required && contact.github ? { value: contact.github, source: "profile.contact.github (no personal website on file)" } : question.required ? "needs-input" : undefined;
+  }
   if (name === "location" || /^(location|city|current location)\b/i.test(label)) return { value: `${contact.city}, ${contact.province}`, source: "profile.contact.city/province" };
   if (name === "country" || /^country\b/i.test(label)) return { value: contact.country, source: "profile.contact.country" };
   if (/zip|postal/i.test(label)) return contact.postalCode ? { value: contact.postalCode, source: "profile.contact.postalCode" } : "needs-input";
