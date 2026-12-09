@@ -154,7 +154,12 @@ export async function fillApplication(options: { url: string; answers: PlannedAn
     let outcome: "confirmed" | "unclear" = "unclear";
     let detail = "No confirmation message or confirmation page appeared within 30 seconds.";
     let confirmationText: string | undefined;
-    for (let waited = 0; waited < 30000; waited += 1000) {
+    // Headed on the candidate's own machine, a human check (emailed code, CAPTCHA) is theirs to complete in the
+    // visible window; wait for them instead of stopping. Headless, those checks end the attempt.
+    const headed = process.env.ASSIST_HEADED === "1";
+    const humanCheckSeen = { value: false };
+    const limit = () => (headed && humanCheckSeen.value ? 10 * 60000 : 30000);
+    for (let waited = 0; waited < limit(); waited += 1000) {
       await page.waitForTimeout(1000);
       const text = await page.evaluate(() => document.body.innerText);
       const match = CONFIRMATION.exec(text);
@@ -167,11 +172,21 @@ export async function fillApplication(options: { url: string; answers: PlannedAn
       }
       // Greenhouse's "confirm you're a human" step: an emailed code must be typed before the application is
       // sent. That is a check for a person, so the assistant stops here and the candidate finishes by hand.
-      if (/verification code was sent|enter the \d+-character code|security code/i.test(text)) { detail = "The employer asked for an emailed security code to confirm a human is applying. The application was NOT sent; the assistant does not complete human checks. Finish it in your own browser."; break; }
+      const codeStep = /verification code was sent|enter the \d+-character code|security code/i.test(text);
       const challenge = await page.evaluate(() => Boolean(document.querySelector("iframe[src*='recaptcha/api2/bframe'], iframe[title*='challenge']")));
-      if (challenge) { detail = "A CAPTCHA challenge appeared after clicking submit. The assistant does not solve CAPTCHAs; finish this one in your own browser."; break; }
+      if (codeStep || challenge) {
+        if (headed) {
+          if (!humanCheckSeen.value) console.log(codeStep ? "\n>>> The employer emailed you a security code. Type it into the browser window and click Submit. Waiting up to 10 minutes…" : "\n>>> A CAPTCHA appeared. Complete it in the browser window and click Submit if needed. Waiting up to 10 minutes…");
+          humanCheckSeen.value = true;
+          continue;
+        }
+        detail = codeStep
+          ? "The employer asked for an emailed security code to confirm a human is applying. The application was NOT sent; the assistant does not complete human checks. Finish it in your own browser, or run with ASSIST_HEADED=1 on your computer and type the code yourself."
+          : "A CAPTCHA challenge appeared after clicking submit. The assistant does not solve CAPTCHAs; finish this one in your own browser, or run with ASSIST_HEADED=1 on your computer.";
+        break;
+      }
       const errors = await page.evaluate(() => Array.from(document.querySelectorAll("[class*='error'], [role=alert]")).map((node) => (node as HTMLElement).innerText.trim()).filter(Boolean).slice(0, 5));
-      if (errors.length > 0 && waited >= 3000 && page.url() === before) { detail = `The form showed messages after submit: ${errors.join(" | ")}`; break; }
+      if (errors.length > 0 && waited >= 3000 && page.url() === before && !humanCheckSeen.value) { detail = `The form showed messages after submit: ${errors.join(" | ")}`; break; }
     }
     const afterShot = options.screenshotPath.replace(/\.png$/, "-after-submit.png");
     writeFileSync(afterShot, await page.screenshot({ fullPage: true }));

@@ -29,6 +29,10 @@ Keep this file current: newest session first. It is the first thing a new sessio
   human". Not entered (a human check; rule 5), so NOT sent. Ledger: needs-review. Conclusion: Greenhouse
   submissions from a cloud browser end at a human check; the working flow is prepare everything, the candidate
   clicks submit in their own browser (or runs the assistant headed on their laptop), then record it.
+- Headed runs (ASSIST_HEADED=1, the candidate's own computer) now wait up to 10 minutes for the candidate to
+  finish a code/CAPTCHA step in the visible window, then look for the confirmation. Headless still stops.
+  The candidate's MacBookPro is in Remote Control but does not offer its folder to cloud sessions, so the
+  laptop route is Claude Code opened locally on this repo (README: "Submit from your own computer").
 - Steel (Ashby) and the other Lever/Ashby jobs cannot be filled yet: only Greenhouse forms are automated.
 
 ## Daily scheduled scan (set up 2026-12-08)

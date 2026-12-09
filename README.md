@@ -63,6 +63,22 @@ How the three steps work:
 
 Personal data lives in `data/local/` (git-ignored): preferences, profile answers, postings, résumés, screenshots and the ledger. Playwright is used for the PDF and the form; it is not a dependency, so on a laptop run `npm install --no-save playwright && npx playwright install chromium` (set `ASSIST_HEADED=1` to watch the browser). Current status and open decisions: `docs/HANDOFF.md`.
 
+## Submit from your own computer (needed for Greenhouse)
+
+Greenhouse ends every cloud-browser submission at a human check (reCAPTCHA, then an emailed security code).
+On your computer the assistant opens a visible browser, fills the form, clicks Submit, and waits up to 10
+minutes while you type the code or tick the CAPTCHA; then it records the confirmation.
+
+```bash
+git clone -b claude/job-application-assistant https://github.com/georgermikhaiel/resume-application-assistant.git
+cd resume-application-assistant && npm install && npm install --no-save playwright && npx playwright install chromium
+npm run assist -- init        # then fill data/local/profile.json and preferences.json (or let Claude Code do it)
+ASSIST_HEADED=1 npm run assist -- submit <jobKey>   # after prepare + approve
+```
+
+Easiest: open this folder in Claude Code on your computer and say "apply to the top jobs"; it reads
+`docs/HANDOFF.md` and runs the same workflow there.
+
 ## Run the local mock application page
 
 ```bash
