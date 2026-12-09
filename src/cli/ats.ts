@@ -59,6 +59,85 @@ function greenhouseQuestions(job: GreenhouseJob): FormQuestion[] {
   return questions;
 }
 
+// ---------------------------------------------------------------- Lever application form
+const LEVER_KINDS: Record<string, { kind: QuestionKind; widget: FormQuestion["widget"] }> = {
+  text: { kind: "text", widget: "input" }, textarea: { kind: "textarea", widget: "input" },
+  "multiple-choice": { kind: "single-select", widget: "radio" }, checkboxes: { kind: "multi-select", widget: "checkbox" },
+  dropdown: { kind: "single-select", widget: "select" },
+};
+const LEVER_SKIP = /^(resumeStorageId|selectedLocation|accountId|linkedInData|origin|referer|socialReferralKey|socialSource|source|timezone|h-captcha-response)$/;
+
+/** Reads Lever's public apply page: the standard fields, then the custom "cards" and the voluntary survey. */
+export function leverQuestions(html: string): FormQuestion[] {
+  const questions: FormQuestion[] = [];
+  for (const block of html.matchAll(/<li class="application-question[^"]*"[^>]*>([\s\S]*?)<\/li>/g)) {
+    const body = block[1];
+    const control = /<(input|textarea|select)\b[^>]*\bname="([^"]+)"[^>]*>/.exec(body);
+    if (!control || LEVER_SKIP.test(control[2]) || control[2].startsWith("cards[") || control[2].startsWith("surveysResponses[")) continue;
+    const rawLabel = htmlToText(/application-label[^>]*>([\s\S]*?)<\/div>/.exec(body)?.[1] ?? control[2]);
+    const required = /✱|class="required"/.test(body);
+    const type = /type="([^"]+)"/.exec(control[0])?.[1] ?? control[1];
+    const kind: QuestionKind = type === "file" ? "file" : control[1] === "textarea" ? "textarea" : control[1] === "select" ? "single-select" : "text";
+    const options = control[1] === "select" ? [...body.matchAll(/<option[^>]*>([^<]*)<\/option>/g)].map((option) => decodeEntities(option[1]).trim()).filter((label) => label && !/^select/i.test(label)).map((label) => ({ label, value: label })) : [];
+    questions.push({ name: control[2], label: rawLabel.replace(/✱/g, "").trim(), required, kind, options, selector: `[name="${control[2]}"]`, widget: kind === "file" ? "file" : control[1] === "select" ? "select" : "input" });
+  }
+  for (const template of html.matchAll(/<input type="hidden" value="([^"]*)" name="(cards|surveysResponses)\[([^\]]+)\]\[baseTemplate\]">/g)) {
+    const card = JSON.parse(decodeEntities(template[1])) as { text?: string; fields: Array<{ type: string; text: string; required?: boolean; description?: string; options?: Array<{ text: string }> }> };
+    const survey = template[2] === "surveysResponses";
+    card.fields.forEach((field, index) => {
+      const name = survey ? `surveysResponses[${template[3]}][responses][field${index}]` : `cards[${template[3]}][field${index}]`;
+      const shape = LEVER_KINDS[field.type] ?? { kind: "text" as QuestionKind, widget: "input" as const };
+      questions.push({
+        name, label: `${survey ? "Voluntary self-identification: " : ""}${field.text}`.trim(), required: survey ? false : Boolean(field.required), kind: shape.kind,
+        options: (field.options ?? []).map((option) => ({ label: option.text, value: option.text })),
+        description: field.description || undefined, selector: `[name="${name}"]`, widget: shape.widget,
+      });
+    });
+  }
+  return questions;
+}
+
+// ---------------------------------------------------------------- Ashby application form
+interface AshbyField { path: string; title: string; humanReadablePath?: string; type: string; selectableValues?: Array<{ label: string; value: string; isArchived?: boolean }> }
+interface AshbyEntry { field: AshbyField; isRequired: boolean; isHidden?: boolean | null; descriptionHtml?: string | null }
+
+const ASHBY_QUERY = "query ApiJobPosting($organizationHostedJobsPageName: String!, $jobPostingId: String!) { jobPosting(organizationHostedJobsPageName: $organizationHostedJobsPageName, jobPostingId: $jobPostingId) { applicationForm { sections { fieldEntries { ... on FormFieldEntry { field isRequired isHidden descriptionHtml } } } } surveyForms { sections { fieldEntries { ... on FormFieldEntry { field isRequired } } } } } }";
+
+/** Reads an Ashby posting's application form from the same endpoint its public job page uses. */
+export async function ashbyQuestions(org: string, postingId: string): Promise<FormQuestion[]> {
+  const response = await fetch("https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting", {
+    method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ operationName: "ApiJobPosting", variables: { organizationHostedJobsPageName: org, jobPostingId: postingId }, query: ASHBY_QUERY }),
+  });
+  if (!response.ok) throw new Error(`Ashby form for ${org}/${postingId} returned HTTP ${response.status}.`);
+  const data = (await response.json()) as { data?: { jobPosting?: { applicationForm?: { sections: Array<{ fieldEntries: AshbyEntry[] }> }; surveyForms?: Array<{ sections: Array<{ fieldEntries: AshbyEntry[] }> }> } } };
+  const posting = data.data?.jobPosting;
+  if (!posting?.applicationForm) throw new Error(`Ashby returned no application form for ${org}/${postingId}.`);
+  const toQuestion = (entry: AshbyEntry, survey: boolean): FormQuestion | undefined => {
+    const field = entry.field;
+    if (!field || entry.isHidden) return undefined;
+    const selector = `[data-field-path="${field.path}"]`;
+    const options = (field.selectableValues ?? []).filter((value) => !value.isArchived).map((value) => ({ label: value.label.trim(), value: value.value }));
+    const consent = /consent/i.test(field.path);
+    const label = `${survey && !consent ? "Voluntary self-identification: " : ""}${field.title || field.humanReadablePath || field.path}`.trim();
+    const base = { name: field.path, label, required: survey ? false : entry.isRequired, options, description: entry.descriptionHtml ? htmlToText(entry.descriptionHtml) : undefined, selector };
+    switch (field.type) {
+      case "File": return { ...base, kind: "file", widget: "file" };
+      case "LongText": return { ...base, kind: "textarea", widget: "input" };
+      case "Boolean": return { ...base, kind: "single-select", widget: "yes-no-buttons", options: [{ label: "Yes", value: "true" }, { label: "No", value: "false" }] };
+      case "ValueSelect": return { ...base, kind: "single-select", widget: "choice" };
+      case "MultiValueSelect": return { ...base, kind: "multi-select", widget: "choice" };
+      case "Location": case "EducationHistory": return { ...base, kind: "text", widget: "combobox" };
+      case "Date": return { ...base, kind: "text", widget: "input", description: [base.description, "Date picker: answer as MM/DD/YYYY."].filter(Boolean).join(" ") };
+      default: return { ...base, kind: "text", widget: "input" };
+    }
+  };
+  const questions: FormQuestion[] = [];
+  for (const section of posting.applicationForm.sections) for (const entry of section.fieldEntries) { const question = toQuestion(entry, false); if (question) questions.push(question); }
+  for (const form of posting.surveyForms ?? []) for (const section of form.sections) for (const entry of section.fieldEntries) { const question = toQuestion(entry, true); if (question) questions.push(question); }
+  return questions;
+}
+
 export interface IntakeResult { posting: JobPosting; questions: FormQuestion[]; raw: unknown }
 
 export async function fetchPosting(ref: SourceRef, options: { board?: string } = {}): Promise<IntakeResult> {
@@ -83,8 +162,10 @@ export async function fetchPosting(ref: SourceRef, options: { board?: string } =
       deadline: "", posted: new Date(job.createdAt).toISOString().slice(0, 10), url: job.hostedUrl, description, source: "lever",
       ats: { kind: "lever", board: ref.site, jobId: job.id, applyUrl: job.applyUrl },
     };
-    // Lever's public API does not publish application questions; prepare reads them from the form.
-    return { posting, questions: [], raw: job };
+    // Lever's public API does not publish application questions; they are on the public apply page.
+    const form = await fetch(job.applyUrl, { headers: { accept: "text/html" } });
+    const questions = form.ok ? leverQuestions(await form.text()) : [];
+    return { posting, questions, raw: job };
   }
   if (ref.kind === "ashby") {
     const board = await getJson<{ jobs: Array<{ id: string; title: string; location: string; descriptionPlain?: string; descriptionHtml?: string; jobUrl: string; applyUrl: string; publishedAt: string; isRemote?: boolean }> }>(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(ref.org)}?includeCompensation=true`);
@@ -96,7 +177,7 @@ export async function fetchPosting(ref: SourceRef, options: { board?: string } =
       deadline: "", posted: job.publishedAt.slice(0, 10), url: job.jobUrl, description, source: "ashby",
       ats: { kind: "ashby", board: ref.org, jobId: job.id, applyUrl: job.applyUrl },
     };
-    return { posting, questions: [], raw: job };
+    return { posting, questions: await ashbyQuestions(ref.org, job.id), raw: job };
   }
   throw new Error(`No automatic reader for ${ref.kind === "unsupported" ? ref.host : ref.kind}.`);
 }

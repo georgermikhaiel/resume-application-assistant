@@ -9,12 +9,14 @@ interface Locator {
   pressSequentially(text: string, options?: { delay?: number }): Promise<void>; setInputFiles(path: string): Promise<void>;
   evaluate<R>(fn: (element: any) => R): Promise<R>; waitFor(options?: { state?: string; timeout?: number }): Promise<void>; isVisible(): Promise<boolean>;
   selectOption(option: { label: string }): Promise<unknown>; press(key: string): Promise<void>; filter(options: { hasText: string | RegExp }): Locator;
+  nth(index: number): Locator; locator(selector: string): Locator; check(options?: { force?: boolean; timeout?: number }): Promise<void>; isChecked(): Promise<boolean>;
 }
 interface Page {
   goto(url: string, options?: object): Promise<unknown>; setContent(html: string, options?: object): Promise<void>; locator(selector: string): Locator;
   evaluate<R>(fn: () => R): Promise<R>; pdf(options: object): Promise<Buffer>; screenshot(options: object): Promise<Buffer>; url(): string;
   waitForTimeout(ms: number): Promise<void>; getByRole(role: string, options?: object): Locator; waitForLoadState(state?: string, options?: object): Promise<void>;
   on(event: "request", handler: (request: { method(): string; url(): string }) => void): void;
+  route(url: string | RegExp, handler: (route: { abort(): Promise<void>; continue(): Promise<void>; request(): { url(): string } }) => Promise<void>): Promise<void>;
 }
 interface Browser { newPage(options?: object): Promise<Page>; close(): Promise<void> }
 
@@ -79,9 +81,76 @@ async function chooseFromCombobox(page: Page, input: Locator, label: string): Pr
   return { clicked, shown };
 }
 
+const norm = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Clicks the radio/checkbox among `inputs` whose value or label text is `wanted`; true once it is checked. */
+async function chooseInput(inputs: Locator, wanted: string): Promise<boolean> {
+  const count = await inputs.count();
+  for (let index = 0; index < count; index += 1) {
+    const input = inputs.nth(index);
+    const text = await input.evaluate((element: HTMLInputElement) => `${element.value}\u0000${(element.labels?.[0]?.innerText ?? element.closest("label")?.innerText ?? element.parentElement?.innerText ?? "")}`);
+    const [value, label] = text.split("\u0000");
+    if (norm(value) === norm(wanted) || norm(label) === norm(wanted)) {
+      const target = await input.evaluate((element: HTMLInputElement) => Boolean(element.labels?.[0] ?? element.closest("label")));
+      if (target) await input.evaluate((element: HTMLInputElement) => ((element.labels?.[0] ?? element.closest("label")) as HTMLElement).click());
+      else await input.check({ force: true, timeout: 5000 });
+      return input.isChecked();
+    }
+  }
+  return false;
+}
+
+/** Lever and Ashby forms: the question says where its control is and what kind of widget it is. */
+async function fillWidget(page: Page, answer: PlannedAnswer, value: string, result: (status: FieldResult["status"], detail?: string) => FieldResult): Promise<FieldResult> {
+  const target = page.locator(answer.selector as string);
+  if ((await target.count()) === 0) return result("not-found", `Nothing matches ${answer.selector}`);
+  const first = target.first();
+  switch (answer.widget) {
+    case "file": {
+      const input = (await first.evaluate((element: HTMLElement) => element.tagName === "INPUT")) ? first : first.locator("input[type=file]").first();
+      await input.setInputFiles(value);
+      await page.waitForTimeout(3000);
+      const fileName = value.split("/").pop() as string;
+      const shown = await page.evaluate(() => document.body.innerText);
+      return shown.includes(fileName) || shown.includes(fileName.replace(/\.pdf$/, "")) ? result("filled", fileName) : result("failed", `${fileName} is not shown on the form after attaching (the upload may have failed).`);
+    }
+    case "select": await first.selectOption({ label: value }); return result("filled", value);
+    case "radio": case "checkbox": return (await chooseInput(target, value)) ? result("filled", value) : result("failed", `No option "${value}" could be selected.`);
+    case "yes-no-buttons": {
+      const button = first.locator("button").filter({ hasText: new RegExp(`^\\s*${value === "Yes" ? "Yes" : "No"}\\s*$`) }).first();
+      if ((await button.count()) === 0) return result("not-found", `No "${value}" button in ${answer.selector}`);
+      await button.click();
+      await page.waitForTimeout(200);
+      const checked = await first.locator("input[type=checkbox]").first().isChecked().catch(() => undefined);
+      return checked === undefined || checked === (value === "Yes") ? result("filled", value) : result("failed", `Clicked "${value}" but the field did not change.`);
+    }
+    case "choice": {
+      const inputs = first.locator("input[type=radio], input[type=checkbox]");
+      if ((await inputs.count()) > 0) return (await chooseInput(inputs, value)) ? result("filled", value) : result("failed", `No option "${value}" could be selected.`);
+      const box = first.locator("input[role=combobox], input").first();
+      const { clicked } = await chooseFromCombobox(page, box, value);
+      return norm(clicked).includes(norm(value).slice(0, 25)) ? result("filled", clicked) : result("failed", `Chose "${clicked}" for "${value}"`);
+    }
+    case "combobox": {
+      const box = (await first.evaluate((element: HTMLElement) => element.tagName === "INPUT")) ? first : first.locator("input[role=combobox], input").first();
+      const typed = value.split(",")[0].trim();
+      const { clicked } = await chooseFromCombobox(page, box, typed);
+      return result("filled", clicked);
+    }
+    default: {
+      const input = (await first.evaluate((element: HTMLElement) => ["INPUT", "TEXTAREA"].includes(element.tagName))) ? first : first.locator("input, textarea").first();
+      await input.fill(value);
+      return result("filled", value);
+    }
+  }
+}
+
 async function fillField(page: Page, answer: PlannedAnswer): Promise<FieldResult> {
   const result = (status: FieldResult["status"], detail?: string): FieldResult => ({ name: answer.name, label: answer.label, status, detail });
   if (answer.status !== "answered" || answer.value === undefined) return result("skipped", answer.status);
+  if (answer.selector) {
+    try { return await fillWidget(page, answer, answer.value, result); } catch (error) { return result("failed", error instanceof Error ? error.message.split("\n")[0] : String(error)); }
+  }
   const id = answer.name === "location" ? "candidate-location" : answer.name;
   let element = byId(page, id);
   if ((await element.count()) === 0 && answer.kind === "file") element = page.locator("input[type=file]").first();
@@ -126,8 +195,15 @@ export async function fillApplication(options: { url: string; answers: PlannedAn
     page.on("request", (request) => {
       if (request.method() === "GET" || request.method() === "OPTIONS") return;
       const url = new URL(request.url());
-      outgoingRequests.push(`${request.method()} ${url.host}${url.pathname}`);
+      const operation = url.searchParams.get("op");
+      outgoingRequests.push(`${request.method()} ${url.host}${url.pathname}${operation ? ` (${operation})` : ""}`);
     });
+    const blocked: string[] = [];
+    if (!options.submit) {
+      // Some forms save each answer to the employer's system as it is typed (Ashby: ApiSetFormValue).
+      // A dry run must not send anything, so those saves are blocked; the page still shows what was typed.
+      await page.route(/non-user-graphql\?op=ApiSetFormValue/, async (route) => { blocked.push(new URL(route.request().url()).searchParams.get("op") ?? "save"); await route.abort(); });
+    }
     await page.goto(options.url, { waitUntil: "networkidle", timeout: 60000 });
     const fields: FieldResult[] = [];
     // Attaching a file on many ATS forms uploads it to the employer's storage immediately, so dry runs
@@ -138,10 +214,11 @@ export async function fillApplication(options: { url: string; answers: PlannedAn
       fields.push(await fillField(page, answer));
     }
     const captchaDetected = await page.evaluate(() => Boolean(document.querySelector("iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], script[src*='recaptcha'], script[src*='hcaptcha'], script[src*='turnstile'], .g-recaptcha, .h-captcha, .cf-turnstile")));
-    const submitButton = page.locator("button[type=submit], input[type=submit], button:has-text('Submit application'), button:has-text('Submit Application')").first();
+    const named = page.locator("button:has-text('Submit application'), button:has-text('Submit Application'), #btn-submit");
+    const submitButton = ((await named.count()) > 0 ? named : page.locator("button[type=submit], input[type=submit]")).first();
     const submitButtonFound = (await submitButton.count()) > 0;
     writeFileSync(options.screenshotPath, await page.screenshot({ fullPage: true }));
-    const report: FillReport = { url: options.url, finalUrl: page.url(), fields, captchaDetected, submitButtonFound, outgoingRequests: [...outgoingRequests], screenshot: options.screenshotPath };
+    const report: FillReport = { url: options.url, finalUrl: page.url(), fields, captchaDetected, submitButtonFound, outgoingRequests: outgoingRequests.map((request) => blocked.length && /ApiSetFormValue/.test(request) ? `${request} [blocked, not sent]` : request), screenshot: options.screenshotPath };
     if (!options.submit) return report;
 
     const requiredProblems = fields.filter((field) => field.status !== "filled" && options.answers.concat(options.extra).find((answer) => answer.name === field.name)?.required);

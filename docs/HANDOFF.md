@@ -33,7 +33,16 @@ Keep this file current: newest session first. It is the first thing a new sessio
   finish a code/CAPTCHA step in the visible window, then look for the confirmation. Headless still stops.
   The candidate's MacBookPro is in Remote Control but does not offer its folder to cloud sessions, so the
   laptop route is Claude Code opened locally on this repo (README: "Submit from your own computer").
-- Steel (Ashby) and the other Lever/Ashby jobs cannot be filled yet: only Greenhouse forms are automated.
+- Lever and Ashby forms now supported (same session). Lever questions come from the public apply page
+  (standard fields + "cards" JSON + voluntary survey); Ashby's from the GraphQL call its own job page makes
+  (ApiJobPosting). Questions carry a CSS selector + widget; browser.ts fills by widget. Tested live (dry run):
+  Magnet Forensics (Lever) 8/8, EQ Bank (Lever, radio + select) 7/7, TELUS Digital (Ashby: Yes/No buttons,
+  radios, combobox, school search) 9/9. Allowed cdn.lever.co, cdn.ashbyprd.com, app.ashbyhq.com.
+- Ashby saves each field as typed (ApiSetFormValue). Dry runs now abort those requests. Before that fix, two
+  TELUS Digital dry runs sent name/email/phone/LinkedIn/school to Ashby as unsubmitted form state (no
+  application was created).
+- Fixed: "currently enrolled in the course ..." was answered from university enrolment; the candidate's
+  "authorized to work" answer no longer matches questions about sponsorship, restrictions, citizenship or PR.
 
 ## Daily scheduled scan (set up 2026-12-08)
 
@@ -116,8 +125,7 @@ the Lyft résumé and review) is not in Git and disappears with the container. I
   (`ASSIST_HEADED=1` shows the browser) or finished by hand.
 - Attaching a résumé uploads it to the employer's storage (Greenhouse → S3) immediately, so dry runs skip the
   attachment unless `--attach` is passed. The S3 host is not allowed in the cloud environment.
-- Only Greenhouse application forms are filled; Lever/Ashby are intake-only. The Greenhouse "Employment"
-  section (optional) is not filled.
+- Greenhouse, Lever and Ashby forms are filled. The Greenhouse "Employment" section (optional) is not filled.
 - Matching is deterministic; Claude adds judgement in the write-up (the `apply` skill), e.g. "Python, Java,
   or C++" lists alternatives but each unverified one is still flagged as a gap.
 - Cloud environment `resume-application-assistant` allows: interninsider.me (unused by code), Greenhouse

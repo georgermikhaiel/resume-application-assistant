@@ -209,17 +209,17 @@ function buildPackage(jobKey: string): ApplicationPackage {
   const posting = loadPosting(jobKey);
   const dir = jobDir(jobKey);
   if (!posting.ats?.applyUrl) throw new Error("This job has no employer application URL. Manual-text jobs are prepared by hand for now.");
-  if (posting.ats.kind !== "greenhouse") throw new Error(`${posting.ats.kind} application forms are not supported yet; only Greenhouse.`);
   if (!existsSync(join(dir, "draft.json"))) throw new Error(`Run \`npm run assist -- tailor ${jobKey}\` first.`);
   const { pdf } = readJson<{ pdf: string }>(join(dir, "draft.json"));
   const resumePath = join(dir, pdf);
+  if (!existsSync(join(dir, "questions.json"))) throw new Error(`No application questions saved for ${jobKey}. Run \`npm run assist -- intake ${posting.url}\` again to read the form.`);
   const questions = readJson<FormQuestion[]>(join(dir, "questions.json"));
   const overridesPath = join(dir, "answers.override.json");
   const overrides = existsSync(overridesPath) ? readJson<Record<string, string>>(overridesPath) : {};
   const profile = loadProfile();
   const answers = planAnswers(questions, profile, resumePath, overrides);
   // The Greenhouse form has a Country picker that the public API does not list.
-  const extra = planAnswers([{ name: "country", label: "Country", required: true, kind: "single-select", options: [{ label: profile.contact.country, value: profile.contact.country }] }], profile, resumePath, overrides);
+  const extra = posting.ats.kind === "greenhouse" ? planAnswers([{ name: "country", label: "Country", required: true, kind: "single-select", options: [{ label: profile.contact.country, value: profile.contact.country }] }], profile, resumePath, overrides) : [];
   const partial = { jobKey, applyUrl: posting.ats.applyUrl, resume: { file: pdf, sha256: sha256(readFileSync(resumePath)) }, answers, extra };
   return { ...partial, hash: packageHash(partial), preparedAt: new Date().toISOString() };
 }
@@ -253,6 +253,11 @@ async function prepare(positional: string[], flags: Flags): Promise<void> {
   if (!jobKey) throw new Error("Usage: prepare <jobKey> [--fill]");
   const posting = loadPosting(jobKey);
   const dir = jobDir(jobKey);
+  if (posting.ats && posting.ats.kind !== "greenhouse" && !existsSync(join(dir, "questions.json"))) {
+    // Saved before Lever/Ashby forms were read: read the application form now.
+    const { questions } = await fetchPosting(posting.ats.kind === "lever" ? { kind: "lever", site: posting.ats.board, postingId: posting.ats.jobId } : { kind: "ashby", org: posting.ats.board, postingId: posting.ats.jobId });
+    writeJson(join(dir, "questions.json"), questions);
+  }
   const ledger = loadLedger();
   const existing = findEntry(ledger, jobKey);
   if (existing && ["submitting", "submitted", "needs-review"].includes(existing.status)) throw new Error(`${jobKey} is ${existing.status}; not preparing it again.`);

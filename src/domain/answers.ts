@@ -14,7 +14,18 @@ export interface FormQuestion {
   kind: QuestionKind;
   options: Array<{ label: string; value: string }>;
   description?: string;
+  /**
+   * How to reach the control on the employer's form when it is not an element whose id is `name`
+   * (Greenhouse). `selector` is a CSS selector; `widget` says how to operate what it finds.
+   */
+  selector?: string;
+  widget?: FormWidget;
 }
+
+/** input: type into it; file: attach; radio/checkbox: click the option whose value or label matches;
+ *  select: native <select>; combobox: type, then pick from the listbox; yes-no-buttons: click "Yes"/"No";
+ *  choice: a container that holds radios, checkboxes or a combobox (Ashby renders either). */
+export type FormWidget = "input" | "file" | "radio" | "checkbox" | "select" | "combobox" | "yes-no-buttons" | "choice";
 
 export interface SavedAnswer {
   /** Case-insensitive regular expression tested against the question label. */
@@ -47,6 +58,8 @@ export interface PlannedAnswer {
   source?: string;
   note?: string;
   options?: string[];
+  selector?: string;
+  widget?: FormWidget;
 }
 
 const VOLUNTARY = /gender|pronoun|\brace\b|ethnic|veteran|disabilit|indigenous|aboriginal|visible minority|sexual orientation|lgbt|self[- ]identif/i;
@@ -76,6 +89,7 @@ function builtIn(question: FormQuestion, profile: ApplicantProfile, resumePath: 
   if (question.kind === "file" && /resume|cv/i.test(`${name} ${label}`)) return { value: resumePath, source: "tailored résumé PDF" };
   if (name === "resume_text" || name === "cover_letter_text") return undefined;
   if (CERTIFICATION.test(label)) return "certification";
+  if (/^(full |legal )?name\s*$/i.test(label.replace(/[✱*]/g, "").trim()) && question.kind === "text") return { value: `${contact.firstName} ${contact.lastName}`, source: "profile.contact.firstName + lastName" };
   if (name === "first_name" || /^first name/i.test(label)) return { value: contact.firstName, source: "profile.contact.firstName" };
   if (name === "last_name" || /^last name/i.test(label)) return { value: contact.lastName, source: "profile.contact.lastName" };
   if (name === "email" || /^e-?mail/i.test(label)) return { value: contact.email, source: "profile.contact.email" };
@@ -87,8 +101,8 @@ function builtIn(question: FormQuestion, profile: ApplicantProfile, resumePath: 
   if (name === "country" || /^country\b/i.test(label)) return { value: contact.country, source: "profile.contact.country" };
   if (/zip|postal/i.test(label)) return contact.postalCode ? { value: contact.postalCode, source: "profile.contact.postalCode" } : "needs-input";
   if (/graduat/i.test(label)) return { value: profile.education.expectedGraduation, source: "profile.education.expectedGraduation", candidates: graduationCandidates(profile.education.expectedGraduation) };
-  if (/^(current |name of )?(university|school|college|institution)\b/i.test(label) && question.kind === "text") return { value: profile.education.school, source: "profile.education.school" };
-  if (/currently (attending|enrolled)|attending a (university|college)/i.test(label)) {
+  if ((/^(current |name of )?(university|school|college|institution)\b/i.test(label) || /which (university|college|school)|university\/college|school (are you|you are) (currently )?attending|name of the school/i.test(label)) && (question.kind === "text" || question.kind === "textarea")) return { value: profile.education.school, source: "profile.education.school" };
+  if (/currently (attending|enrolled)|attending a (university|college)/i.test(label) && /universit|college|school|degree|program/i.test(label) && !/\bcourse\b/i.test(label)) {
     const country = /canada/i.test(label) ? "canada" : undefined;
     const yes = profile.education.currentlyEnrolled && (!country || profile.education.country.toLowerCase() === country);
     return { value: yes ? "Yes" : "No", source: "profile.education" };
@@ -116,7 +130,7 @@ function yesNoStatement(question: FormQuestion, value: string): string | undefin
 
 export function planAnswers(questions: FormQuestion[], profile: ApplicantProfile, resumePath: string, overrides: Record<string, string> = {}): PlannedAnswer[] {
   return questions.map((question): PlannedAnswer => {
-    const base: PlannedAnswer = { name: question.name, label: question.label, required: question.required, kind: question.kind, status: "needs-input", options: question.options.length ? question.options.map((option) => option.label) : undefined };
+    const base: PlannedAnswer = { name: question.name, label: question.label, required: question.required, kind: question.kind, status: "needs-input", options: question.options.length ? question.options.map((option) => option.label) : undefined, ...(question.selector ? { selector: question.selector, widget: question.widget } : {}) };
     if (question.kind === "hidden") return { ...base, status: "set-by-form", note: "Hidden field; the page sets it." };
 
     const finish = (resolution: Resolution): PlannedAnswer => {

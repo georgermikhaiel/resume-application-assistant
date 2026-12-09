@@ -159,5 +159,6 @@ No row is created or edited. A future write phase must show an exact cell-change
 - The CLI keeps its own application ledger (`data/local/ledger.json`); Google Sheets tracker writes are not implemented.
 - Google Drive résumé upload and file selection are not implemented.
 - Free-text answers (e.g. "Why this company?") are not drafted; résumé generation remains deterministic and source-backed.
-- Application forms: Greenhouse only. Lever and Ashby postings can be imported and ranked but not filled.
-- Real submissions have not been exercised; Greenhouse forms load reCAPTCHA, which the assistant never solves.
+- Application forms: Greenhouse, Lever and Ashby are read and filled (text, files, Yes/No buttons, radios, checkboxes, dropdowns, search boxes). Ashby date pickers are answered as text and may need a check. Workday and company career sites are not filled.
+- Submitting from the cloud ends at the employers' human checks (reCAPTCHA, hCaptcha, emailed security codes). Submit from your own computer with `ASSIST_HEADED=1` and complete the check yourself.
+- Ashby saves each answer as it is typed; dry runs block those saves so nothing is sent before an approved submit.

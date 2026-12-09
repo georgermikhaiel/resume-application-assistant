@@ -213,3 +213,12 @@ test("a saved Yes maps to the single affirmative statement option, never a hedge
   assert.equal(auth.value, "I am authorized to work for any employer in the country.");
   assert.equal(unclear.status, "needs-input");
 });
+
+test("course enrolment is not answered from university enrolment", () => {
+  const [course, school] = planAnswers([
+    q("c", "Have you completed or are you currently enrolled in the course: Data Structures & Algorithms?", "single-select", ["Yes", "Currently taking", "Not yet"]),
+    q("s", "Are you currently enrolled in a degree program at a registered college or university?", "single-select", ["Yes", "No"]),
+  ], PROFILE, "r.pdf");
+  assert.equal(course.status, "needs-input");
+  assert.equal(school.value, "Yes");
+});
