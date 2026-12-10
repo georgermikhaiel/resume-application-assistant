@@ -229,3 +229,15 @@ test("without a personal website, optional link boxes stay empty instead of repe
   assert.equal(optional.status, "skipped-optional");
   assert.equal(required.value, "https://github.com/x");
 });
+
+test("a saved answer falls back to the closest listed option when the exact one is missing", () => {
+  const profile = { ...PROFILE, savedAnswers: [{ match: "hear about", answer: "Intern Insider", fallbacks: ["Other Job Board", "Other"] }] };
+  const [listed, missing, free] = planAnswers([
+    q("a", "Where did you hear about us?", "single-select", ["LinkedIn", "Intern Insider", "Other"]),
+    q("b", "Where did you hear about us?", "single-select", ["LinkedIn", "Other Job Board", "Other"]),
+    q("c", "How did you hear about us?"),
+  ], profile, "r.pdf");
+  assert.equal(listed.value, "Intern Insider");
+  assert.equal(missing.value, "Other Job Board");
+  assert.equal(free.value, "Intern Insider");
+});

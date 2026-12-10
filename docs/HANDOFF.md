@@ -41,6 +41,15 @@ Keep this file current: newest session first. It is the first thing a new sessio
 - Ashby saves each field as typed (ApiSetFormValue). Dry runs now abort those requests. Before that fix, two
   TELUS Digital dry runs sent name/email/phone/LinkedIn/school to Ashby as unsubmitted form state (no
   application was created).
+- 2026-12-10: candidate gave answers that apply to every job (how they heard: Intern Insider, with "Other Job
+  Board"-style fallbacks; willing to work from the office; degree completion 04/30/2028), their year of study,
+  and that they are a Canadian citizen. All stored in git-ignored data/local only. TELUS Digital is fully
+  answered (essays drafted from the fact bank; the unconfirmed "I review what it changes" line was dropped;
+  platform: candidate said "Android and backend", the form allows one, Android chosen).
+- Magnet Forensics (lever-magnetforensics-6eba87dc-...) APPROVED by the candidate, package bb195c31..., to be
+  submitted from their laptop. `bundle export` / `bundle import` move data/local between machines; the hash
+  survives the move (verified by importing into a fresh folder). Candidate also mentioned CMPUT 301 Android
+  Studio work and volunteering for the database layer: not in the fact bank yet (needs project details).
 - Fixed: "currently enrolled in the course ..." was answered from university enrolment; the candidate's
   "authorized to work" answer no longer matches questions about sponsorship, restrictions, citizenship or PR.
 

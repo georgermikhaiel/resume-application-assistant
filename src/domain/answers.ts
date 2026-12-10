@@ -31,6 +31,8 @@ export interface SavedAnswer {
   /** Case-insensitive regular expression tested against the question label. */
   match: string;
   answer: string;
+  /** Options to try, in order, when a select has no option matching `answer` (e.g. "Other Job Board"). */
+  fallbacks?: string[];
   note?: string;
 }
 
@@ -164,7 +166,7 @@ export function planAnswers(questions: FormQuestion[], profile: ApplicantProfile
     if (resolved && resolved !== "needs-input") return finish(resolved);
 
     const saved = profile.savedAnswers.find((entry) => new RegExp(entry.match, "i").test(question.label));
-    if (saved) return finish({ value: saved.answer, source: `profile.savedAnswers /${saved.match}/`, note: saved.note });
+    if (saved) return finish({ value: saved.answer, source: `profile.savedAnswers /${saved.match}/`, note: saved.note, candidates: [saved.answer, ...(saved.fallbacks ?? [])] });
 
     if (resolved === "needs-input") return { ...base, note: "Your profile does not have this value yet." };
     if (!question.required) return { ...base, status: "skipped-optional" };

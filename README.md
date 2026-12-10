@@ -72,7 +72,7 @@ minutes while you type the code or tick the CAPTCHA; then it records the confirm
 ```bash
 git clone -b claude/job-application-assistant https://github.com/georgermikhaiel/resume-application-assistant.git
 cd resume-application-assistant && npm install && npm install --no-save playwright && npx playwright install chromium
-npm run assist -- init        # then fill data/local/profile.json and preferences.json (or let Claude Code do it)
+npm run assist -- bundle import ~/Downloads/assistant-data-YYYY-MM-DD.tar.gz   # profile, jobs, approvals from the cloud session
 ASSIST_HEADED=1 npm run assist -- submit <jobKey>   # after prepare + approve
 ```
 

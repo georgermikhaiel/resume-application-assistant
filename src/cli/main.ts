@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { basename, join, relative, resolve as resolvePath } from "node:path";
 import { planAnswers, type FormQuestion, type PlannedAnswer } from "../domain/answers.js";
 import { canSubmit, findDuplicates, findEntry, markSubmitting, recordApproval, recordAttempt, recordPrepared, resolveReview, stableStringify } from "../domain/application-ledger.js";
 import { recommendLane } from "../domain/lane-recommendation.js";
@@ -476,6 +477,31 @@ function trackerExport(): void {
 
 function readJsonIf<T>(path: string): T | undefined { return existsSync(path) ? readJson<T>(path) : undefined; }
 
+// ---------------------------------------------------------------- move local data between machines
+/**
+ * bundle export: packs data/local (profile, preferences, jobs, résumés, ledger, tracker export) into one
+ * .tar.gz for the candidate's own computer. It holds personal data: hand it to the candidate only, never commit it.
+ * bundle import <file>: unpacks it into data/local, so prepared packages and approvals carry over unchanged
+ * (the package hash covers the résumé bytes, which travel as they are).
+ */
+function bundle(positional: string[], flags: Flags): void {
+  const [action, file] = positional;
+  if (action === "export") {
+    const out = resolvePath(file ?? join(DATA, "..", `assistant-data-${new Date().toISOString().slice(0, 10)}.tar.gz`));
+    execFileSync("tar", ["-czf", out, "-C", DATA, "--exclude", "./**/*-after-submit.png", "."]);
+    console.log(`Wrote ${rel(out)} (personal data: keep it out of Git and share it with no one else).\nOn your computer: npm run assist -- bundle import <path to this file>`);
+    return;
+  }
+  if (action === "import" && file) {
+    if (existsSync(join(DATA, "profile.json")) && !flags.force) throw new Error(`${rel(DATA)} already has data. Re-run with --force to replace matching files.`);
+    mkdirSync(DATA, { recursive: true });
+    execFileSync("tar", ["-xzf", resolvePath(file), "-C", DATA]);
+    console.log(`Imported into ${rel(DATA)}. Run: npm run assist -- status`);
+    return;
+  }
+  console.log("Usage: bundle export [file.tar.gz] | bundle import <file.tar.gz> [--force]");
+}
+
 function status(): void {
   const ledger = loadLedger();
   const keys = listJobKeys();
@@ -503,7 +529,8 @@ const HELP = `Job application assistant (data in ${DATA})
   resolve <jobKey> --submitted|--not-submitted --note N   Settle an unclear outcome
   status                                  List jobs and their stage
   tracker sync [--file export.xlsx]       Read your tracker sheet: import open Job Leads, skip what's in Applications, rank
-  tracker export                          Rows to paste into the tracker (new applications + new leads), as TSV`;
+  tracker export                          Rows to paste into the tracker (new applications + new leads), as TSV
+  bundle export [file] | bundle import <file> [--force]   Move your local data (profile, jobs, approvals) to another computer`;
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
@@ -521,6 +548,7 @@ async function main(): Promise<void> {
     case "submit": return submit(positional);
     case "resolve": return resolve(positional, flags);
     case "status": return status();
+    case "bundle": return bundle(positional, flags);
     case "tracker": return positional[0] === "export" ? trackerExport() : positional[0] === "sync" ? trackerSync(flags) : console.log("Usage: tracker sync [--file export.xlsx] | tracker export");
     case "init": {
       for (const name of ["preferences", "profile"]) {

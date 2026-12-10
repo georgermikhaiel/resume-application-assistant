@@ -140,7 +140,12 @@ async function fillWidget(page: Page, answer: PlannedAnswer, value: string, resu
     default: {
       const input = (await first.evaluate((element: HTMLElement) => ["INPUT", "TEXTAREA"].includes(element.tagName))) ? first : first.locator("input, textarea").first();
       await input.fill(value);
-      return result("filled", value);
+      if (/date/i.test((await input.evaluate((element: HTMLInputElement) => element.placeholder || "")) ?? "")) await input.press("Enter").catch(() => undefined);
+      await page.waitForTimeout(150);
+      const shown = await input.evaluate((element: HTMLInputElement) => element.value);
+      // Number inputs drop formatting; compare digits for those, the exact text otherwise.
+      const same = norm(shown) === norm(value) || (shown.replace(/\D/g, "") !== "" && shown.replace(/\D/g, "") === value.replace(/\D/g, ""));
+      return same ? result("filled", value) : result("failed", `Typed "${value}" but the field shows "${shown}".`);
     }
   }
 }
