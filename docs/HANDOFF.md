@@ -148,3 +148,7 @@ the Lyft résumé and review) is not in Git and disappears with the container. I
 - The candidate asked us to log in to Intern Insider to read their history and résumé: declined (ToS, no stored passwords).
   Asked them to download/paste their current résumé and profile instead; new facts go into `src/fixtures/profile.ts` only
   after they confirm each one. Still pending: details of the CMPUT 301 Android/database project.
+- 2026-12-10: the candidate tapped Approve for TELUS Digital and EQ Bank, but no decision documents were saved (cause
+  unknown; the page now shows "Saved" or the exact error next to the buttons). They then said in chat "I approved TELUS
+  and EQ Bank on the dashboard"; both hashes were unchanged (ac74e5f4…, 4228233e…), so both were approved from that
+  statement. Approved and waiting for the laptop: Magnet Forensics, TELUS Digital, EQ Bank. A fresh bundle holds all three.

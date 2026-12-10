@@ -186,14 +186,20 @@ function renderJob() {
     <h3>Résumé changes</h3>${changes}
     <h3>Asked for but not on your résumé</h3>${gaps}
     ${j.answers.length ? `<h3>Every answer that will be sent</h3><div class="scroll"><table class="stack"><thead><tr><th>Question</th><th>Answer</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
-    <div class="acts">${action}</div>${why}${pending}
+    <div class="acts">${action}</div><p id="save" class="note${saveMsg[j.id]?.bad ? " flag" : ""}" role="status">${esc(saveMsg[j.id]?.text || "")}</p>${why}${pending}
     ${j.hash ? `<p class="hash">Package ${esc(j.hash)}</p>` : ""}`;
 }
 function render() { renderPipe(); renderFilters(); renderRows(); renderJob(); }
+let saveMsg = {};
+function showSave(id, text, bad) { saveMsg[id] = { text, bad }; const el = $("save"); if (el && current === id) { el.textContent = text; el.className = "note" + (bad ? " flag" : ""); } }
 async function decide(j, data) {
-  if (!db) { $("lead").textContent = "Saving is unavailable in this view. Sign in to claude.ai and open the desk there."; return; }
-  try { await db.doc("decisions/" + j.id).set({ jobKey: j.id, at: new Date().toISOString(), ...data }); }
-  catch (e) { $("lead").textContent = "Could not save that choice: " + (e && e.message ? e.message : "unknown error"); }
+  if (!db) { showSave(j.id, "Not saved: this view has no access to your saved data. Open the desk at claude.ai while signed in, and tell Claude if it still fails.", true); return false; }
+  showSave(j.id, "Saving…");
+  try {
+    await db.doc("decisions/" + j.id).set({ jobKey: j.id, at: new Date().toISOString(), ...data });
+    showSave(j.id, "Saved. Claude picks this up the next time you message it.");
+    return true;
+  } catch (e) { showSave(j.id, "Not saved: " + (e && e.message ? e.message : "unknown error") + ". Tell Claude in chat instead.", true); return false; }
 }
 function confirmApprove(j) {
   $("dlgT").textContent = `Approve ${j.company}?`;
@@ -212,7 +218,7 @@ document.addEventListener("click", (e) => {
   if (act === "approve") confirmApprove(j);
   if (act === "skip") decide(j, { decision: "skip" });
   if (act === "prepare") decide(j, { decision: "prepare" });
-  if (act === "save") { const edits = Object.fromEntries(Object.entries(drafts[j.id] || {}).filter(([, v]) => String(v).trim())); decide(j, { decision: "edit", edits }).then(() => { delete drafts[j.id]; renderJob(); }); }
+  if (act === "save") { const edits = Object.fromEntries(Object.entries(drafts[j.id] || {}).filter(([, v]) => String(v).trim())); decide(j, { decision: "edit", edits }).then((ok) => { if (ok) { delete drafts[j.id]; renderJob(); } }); }
 });
 document.addEventListener("input", (e) => {
   const k = e.target.dataset?.key; if (!k || !current) return;
@@ -234,7 +240,7 @@ const timer = setTimeout(() => { if (!jobs.length) $("lead").textContent = "Stil
   db.collection("decisions").onSnapshot((snap) => {
     decisions = {}; snap.docs.forEach((d) => { const v = d.data(); if (v && v.jobKey) decisions[v.jobKey] = v; });
     render();
-  }, () => {});
+  }, (err) => { $("lead").textContent = "Could not read your saved choices: " + (err && err.message ? err.message : "unknown error"); });
 })();
 }
 </script>
