@@ -152,3 +152,7 @@ the Lyft résumé and review) is not in Git and disappears with the container. I
   unknown; the page now shows "Saved" or the exact error next to the buttons). They then said in chat "I approved TELUS
   and EQ Bank on the dashboard"; both hashes were unchanged (ac74e5f4…, 4228233e…), so both were approved from that
   statement. Approved and waiting for the laptop: Magnet Forensics, TELUS Digital, EQ Bank. A fresh bundle holds all three.
+- 2026-12-10: Lyft answers given by the candidate (picker): graduation "Spring/Summer 2028", never worked at Lyft,
+  employer may be contacted (Yes), essential functions Yes, privacy notice acknowledged and certification "Yes".
+  Saved to both Lyft answers.override.json; live dry runs filled 17/17 (Backend, daa00090…) and 18/18 (Fullstack,
+  4c8e309b…). Dashboard updated; both await approval.
