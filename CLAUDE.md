@@ -20,6 +20,8 @@ For the apply workflow itself (find → rank → tailor → prepare → approve 
 2. **No submission without explicit approval of the exact package.** Run `approve` only after the
    candidate, in their own words in this conversation, approves the package shown in `review.md`
    (quote their words in `--statement`, pass the full hash). Approval of one job never carries to another.
+   A tap on **Approve** in the review dashboard (the "Application desk" artifact) also counts, but only
+   through `dashboard apply`, which approves only if the tapped hash equals the package on disk now.
    `submit` only after approval, once. `.claude/settings.json` makes approve/submit/resolve prompt.
 3. **Never retry an unclear submission.** `needs-review` / `submitting` entries are settled by the
    candidate with `resolve` after they check their email or the employer portal.

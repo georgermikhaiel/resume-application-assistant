@@ -63,6 +63,20 @@ How the three steps work:
 
 Personal data lives in `data/local/` (git-ignored): preferences, profile answers, postings, résumés, screenshots and the ledger. Playwright is used for the PDF and the form; it is not a dependency, so on a laptop run `npm install --no-save playwright && npx playwright install chromium` (set `ASSIST_HEADED=1` to watch the browser). Current status and open decisions: `docs/HANDOFF.md`.
 
+## Review dashboard ("Application desk")
+
+A private claude.ai page (artifact `93e26d30-6bde-4736-b3b4-7ecbca1356dd`, source in `apps/review-dashboard/index.html`)
+lists every ranked job and prepared package: why it fits, résumé changes, skills left out, and every answer.
+The candidate taps **Approve**, **Skip**, **Prepare this one**, or types missing answers and taps **Save my answers**.
+Nothing is sent from the page.
+
+- Load jobs: `npm run assist -- dashboard export` writes `data/local/dashboard/jobs.json`; Claude writes each record to the
+  artifact's `jobs/<jobKey>` document (db_write).
+- Read decisions: Claude reads the `decisions` collection (db_list), saves it as `{jobKey: decision}` JSON, and runs
+  `npm run assist -- dashboard apply <file>`. Approvals count only when the tapped hash matches the package on disk;
+  typed answers go to `answers.override.json` and need a fresh approval; skips hide the job from later exports.
+  Then delete the applied decision documents and export again.
+
 ## Submit from your own computer (needed for Greenhouse)
 
 Greenhouse ends every cloud-browser submission at a human check (reCAPTCHA, then an emailed security code).

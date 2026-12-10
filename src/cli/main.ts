@@ -365,7 +365,8 @@ function loadTracker(): TrackerSnapshot | undefined { return readTracker()?.snap
 function alreadyHandled(tracker: TrackerSnapshot, posting: { company: string; role: string; url: string }): boolean {
   if (findInTracker(tracker, posting, atsKey, ["Applications"])) return true;
   const lead = findInTracker(tracker, posting, atsKey, ["Job Leads"]);
-  return Boolean(lead && ["Applied", "Skip", "Closed"].includes(lead.row.values.Status ?? ""));
+  if (lead && ["Applied", "Skip", "Closed"].includes(lead.row.values.Status ?? "")) return true;
+  return false;
 }
 
 async function inBatches<T>(items: T[], size: number, work: (item: T) => Promise<void>): Promise<void> {
@@ -502,6 +503,79 @@ function bundle(positional: string[], flags: Flags): void {
   console.log("Usage: bundle export [file.tar.gz] | bundle import <file.tar.gz> [--force]");
 }
 
+// ---------------------------------------------------------------- review dashboard (claude.ai artifact)
+/** One record per job for the dashboard: the posting, the match, the résumé changes and gaps, and every answer. No file paths. */
+function dashboardExport(): void {
+  const ledger = loadLedger();
+  const skipped = new Set(readJsonIf<string[]>(join(DATA, "dashboard", "skipped.json")) ?? []);
+  const jobs: Record<string, unknown>[] = [];
+  for (const jobKey of listJobKeys()) {
+    if (skipped.has(jobKey)) continue;
+    const dir = jobDir(jobKey);
+    const match = readJsonIf<MatchReport>(join(dir, "match.json"));
+    if (!match || match.verdict === "skip") continue;
+    const posting = loadPosting(jobKey);
+    const tailoring = existsSync(join(dir, "tailoring.md")) ? readFileSync(join(dir, "tailoring.md"), "utf8") : "";
+    const section = (title: string) => (tailoring.split(`## ${title}`)[1] ?? "").split("\n## ")[0].split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2).replace(/\*\*/g, "").replace(/`/g, ""));
+    let pkg: ApplicationPackage | undefined;
+    try { pkg = existsSync(join(dir, "package.json")) ? buildPackage(jobKey) : undefined; } catch { pkg = undefined; }
+    const entry = findEntry(ledger, jobKey);
+    const answers = pkg ? [...pkg.extra, ...pkg.answers].map((answer) => ({
+      name: answer.name, label: answer.label, required: answer.required, status: answer.status,
+      value: answer.kind === "file" && answer.value ? basename(answer.value) : answer.value ?? "",
+      options: (answer.options ?? []).slice(0, 12),
+    })) : [];
+    jobs.push({
+      id: jobKey, company: posting.company, role: posting.role, location: posting.location, term: posting.term ?? "", posted: posting.posted ?? "",
+      url: posting.url, applyUrl: posting.ats?.applyUrl ?? posting.url, site: posting.ats?.kind ?? "other",
+      score: match.score, verdict: match.verdict, reasons: match.reasons, flags: match.flags.map((flag) => ({ severity: flag.severity, text: flag.text })),
+      changes: section("What changed vs. the base résumé"), gaps: section("Requirements left out (honest gaps)").filter((gap) => !/^None detected/i.test(gap)),
+      answers, hash: pkg?.hash ?? "", status: entry?.status ?? (pkg ? "prepared" : "matched"),
+      approvedHash: entry?.approval?.packageHash ?? "", exportedAt: new Date().toISOString(),
+    });
+  }
+  jobs.sort((a, b) => (b.score as number) - (a.score as number));
+  const out = join(DATA, "dashboard", "jobs.json");
+  writeJson(out, jobs);
+  console.log(`Wrote ${jobs.length} job(s) to ${relative(ROOT, out)}. Load them into the dashboard's jobs collection (one document per job, id = jobKey).`);
+}
+
+interface DashboardDecision { decision: "approve" | "skip" | "edit" | "prepare"; hash?: string; edits?: Record<string, string>; at?: string }
+
+/**
+ * dashboard apply <decisions.json>: the decisions collection read back from the dashboard ({jobKey: decision}).
+ * Approve counts only if the tapped hash equals the package on disk now; edits are the candidate's own typed
+ * answers, saved to answers.override.json (which changes the hash, so the job needs a fresh approval).
+ */
+function dashboardApply(positional: string[]): void {
+  const file = positional[1];
+  if (!file) throw new Error("Usage: dashboard apply <decisions.json>");
+  const decisions = readJson<Record<string, DashboardDecision>>(resolvePath(file));
+  const skippedPath = join(DATA, "dashboard", "skipped.json");
+  const skipped = new Set(readJsonIf<string[]>(skippedPath) ?? []);
+  for (const [jobKey, decision] of Object.entries(decisions)) {
+    if (!listJobKeys().includes(jobKey)) { console.log(`${jobKey}: unknown job, ignored.`); continue; }
+    if (decision.decision === "skip") { skipped.add(jobKey); console.log(`${jobKey}: skipped.`); continue; }
+    if (decision.decision === "prepare") { console.log(`${jobKey}: you asked for this one to be prepared. Run tailor, then prepare --fill.`); continue; }
+    if (decision.decision === "edit") {
+      const path = join(jobDir(jobKey), "answers.override.json");
+      const current = readJsonIf<Record<string, string>>(path) ?? {};
+      const edits = Object.fromEntries(Object.entries(decision.edits ?? {}).filter(([, value]) => typeof value === "string" && value.trim()));
+      writeJson(path, { ...current, ...edits });
+      console.log(`${jobKey}: saved ${Object.keys(edits).length} answer(s) you typed. Run prepare again; the new package needs a fresh approval.`);
+      continue;
+    }
+    const entry = findEntry(loadLedger(), jobKey);
+    if (entry && ["approved", "submitting", "submitted", "needs-review"].includes(entry.status)) { console.log(`${jobKey}: already ${entry.status}, nothing to do.`); continue; }
+    const pkg = buildPackage(jobKey);
+    if (!decision.hash || decision.hash !== pkg.hash) { console.log(`${jobKey}: NOT approved. You tapped Approve on ${String(decision.hash).slice(0, 12)}…, but the package is now ${pkg.hash.slice(0, 12)}…. Review it again.`); continue; }
+    try {
+      approve([jobKey], { hash: pkg.hash, statement: `Tapped Approve in the review dashboard${decision.at ? ` at ${decision.at}` : ""} on package ${pkg.hash}, after it showed this exact résumé and these answers.` });
+    } catch (error) { console.log(`${jobKey}: NOT approved: ${(error as Error).message}`); }
+  }
+  writeJson(skippedPath, [...skipped].sort());
+}
+
 function status(): void {
   const ledger = loadLedger();
   const keys = listJobKeys();
@@ -549,6 +623,7 @@ async function main(): Promise<void> {
     case "resolve": return resolve(positional, flags);
     case "status": return status();
     case "bundle": return bundle(positional, flags);
+    case "dashboard": return positional[0] === "export" ? dashboardExport() : positional[0] === "apply" ? dashboardApply(positional) : console.log("Usage: dashboard export | dashboard apply <decisions.json>");
     case "tracker": return positional[0] === "export" ? trackerExport() : positional[0] === "sync" ? trackerSync(flags) : console.log("Usage: tracker sync [--file export.xlsx] | tracker export");
     case "init": {
       for (const name of ["preferences", "profile"]) {

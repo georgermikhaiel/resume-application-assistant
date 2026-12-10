@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Application desk</title>
+<meta name="claude:search" content="A private review desk for internship applications. Each prepared application shows its match score, résumé changes, skills left out and every form answer, with Approve, Skip and answer-editing controls. A pipeline bar counts jobs from matched to submitted. Similar to an applicant tracking inbox or an approval queue.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an approval queue the candidate clears in a few taps
+   IDEA an architect's drawing register: one row per sheet, a stamp marks what is approved
+   PICTURE the pipeline strip (matched, ready, approved, sent) drawn as a full-width bar, then the queue itself
+   COLOUR white, black, concrete #d8d8d4 planes, safety yellow only on the Approve action and its stamp
+   TYPE Hanken Grotesk 700 + 400
+   LAYOUT laptop: queue list left 38%, open job right; phone: title, pipeline, list, job below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#ededea);--mute:light-dark(#5d5d58,#a4a49e);--plane:light-dark(#d8d8d4,#2c2c2a);--soft:light-dark(#efefec,#232321);--line:light-dark(#c4c4bf,#3d3d3a);--yel:#ffe600;--red:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+h1{font-size:clamp(32px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:700}
+h2{font-size:26px;line-height:1.1;letter-spacing:-.01em;margin:0 0 4px}
+h3{font-size:16px;margin:22px 0 8px}
+.top{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+.sub{color:var(--mute);margin:6px 0 0;max-width:62ch}
+.pipe{display:flex;height:64px;margin-top:22px;border:1px solid var(--ink)}
+.pipe div{display:flex;flex-direction:column;justify-content:center;padding:0 12px;border-right:1px solid var(--ink);background:var(--plane);overflow:hidden;white-space:nowrap}
+.pipe div:last-child{border-right:0}
+.pipe b{font-size:22px;line-height:1}.pipe span{font-size:13px;color:var(--mute)}
+.pipe .ok{background:var(--yel);color:#111}.pipe .ok span{color:#333}
+.desk{display:grid;grid-template-columns:minmax(0,38fr) minmax(0,62fr);border-top:1px solid var(--ink)}
+.list{border-right:1px solid var(--ink);max-height:calc(100svh - 40px);overflow-y:auto;position:sticky;top:0}
+.tools{display:flex;gap:6px;flex-wrap:wrap;padding:12px max(4vw,16px) 12px;border-bottom:1px solid var(--line)}
+.chip{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 12px;min-height:36px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--line);padding:12px max(2vw,16px);cursor:pointer}
+.row:hover{background:var(--soft)}.row[aria-current=true]{background:var(--plane)}
+.row .sc{font-weight:700;font-size:20px;text-align:right;font-variant-numeric:tabular-nums}
+.row .co{font-weight:600}.row .ro{font-size:14px;color:var(--mute);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:13px;padding:2px 8px;border:1px solid var(--line);white-space:nowrap}
+.tag.approved,.tag.submitted{background:var(--yel);color:#111;border-color:#111}
+.tag.needs{border-color:var(--red);color:var(--red)}
+.job{padding:clamp(20px,3vw,36px) max(4vw,16px) 60px}
+.meta{color:var(--mute);margin:0}
+.meta a{color:inherit}
+.score{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:18px 0}
+.score div{background:var(--bg);padding:10px 12px}.score b{display:block;font-size:22px;line-height:1.1}.score span{font-size:13px;color:var(--mute)}
+.bar{height:6px;background:var(--plane);margin-top:6px}.bar i{display:block;height:100%;background:var(--ink)}
+ul{margin:0;padding-left:20px}li{margin:3px 0}
+.flag{color:var(--red)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+th{font-weight:600;font-size:13px;color:var(--mute)}
+td.v{overflow-wrap:anywhere}
+tr.need td{background:color-mix(in srgb,var(--red) 8%,transparent)}
+input,select,textarea{font:inherit;font-size:16px;width:100%;padding:8px 10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:0}
+textarea{min-height:90px}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--yel);outline-offset:1px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px;align-items:center}
+.btn{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+.btn.go{background:var(--yel);color:#111;border-color:#111}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.note{font-size:14px;color:var(--mute);margin:8px 0 0}
+.hash{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.stamp{display:inline-block;border:3px solid #111;background:var(--yel);color:#111;font-weight:700;padding:4px 12px;transform:rotate(-2deg)}
+.empty{padding:40px max(4vw,16px);color:var(--mute)}
+dialog{border:1px solid var(--ink);padding:24px;max-width:min(520px,92vw);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+.foot{border-top:1px solid var(--ink);font-size:14px;color:var(--mute)}
+@media(max-width:820px){.desk{grid-template-columns:minmax(0,1fr)}.list{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--ink)}}
+@media(max-width:600px){.pipe{height:auto;flex-wrap:wrap}.pipe div{flex:1 1 45%!important;padding:8px 10px;border-bottom:1px solid var(--ink)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{border:0;padding:2px 0}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--mute)}}
+@media(prefers-reduced-motion:no-preference){.stamp{animation:st .25s ease-out}@keyframes st{from{transform:rotate(-8deg) scale(1.3);opacity:0}}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="top">
+    <div>
+      <h1>Application desk</h1>
+      <p class="sub" id="lead">Loading your applications…</p>
+    </div>
+  </div>
+  <div class="pipe" id="pipe" aria-label="Applications by stage"></div>
+</header>
+<main class="desk">
+  <nav class="list" aria-label="Jobs">
+    <div class="tools" id="filters"></div>
+    <div id="rows"></div>
+  </nav>
+  <section class="job" id="job" aria-live="polite"><p class="meta">Pick a job on the left.</p></section>
+</main>
+<footer class="band foot">
+  Approving here records your decision for one exact package (résumé plus every answer, identified by its hash). Nothing is sent from this page: a Claude session checks the hash still matches, then submits from your laptop, where you complete the employer's human check. Change any answer and the package needs a fresh approval.
+</footer>
+<dialog id="dlg">
+  <h2 id="dlgT">Approve this application?</h2>
+  <div id="dlgB"></div>
+  <div class="acts"><button class="btn go" id="dlgOk">Approve</button><button class="btn" id="dlgNo">Cancel</button></div>
+</dialog>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const safeUrl = (u) => /^https:\/\//.test(String(u || "")) ? esc(u) : "#";
+let jobs = [], decisions = {}, current = null, filter = "ready", db = null, drafts = {};
+const STAGES = [["matched", "Matched"], ["ready", "Ready to approve"], ["input", "Needs your input"], ["approved", "Approved"], ["sent", "Sent or in review"]];
+const needs = (j) => j.answers.filter((a) => a.required && a.status === "needs-input");
+function stage(j) {
+  const d = decisions[j.id];
+  if (["submitted", "needs-review", "submitting"].includes(j.status)) return "sent";
+  if (j.status === "approved" || (d && d.decision === "approve" && d.hash === j.hash)) return "approved";
+  if (!j.hash) return "matched";
+  return needs(j).length ? "input" : "ready";
+}
+function statusLabel(j) {
+  const d = decisions[j.id], s = stage(j);
+  if (j.status === "needs-review") return ["needs", "Check outcome"];
+  if (j.status === "submitted") return ["submitted", "Submitted"];
+  if (s === "approved") return ["approved", j.status === "approved" ? "Approved" : "Approved, syncing"];
+  if (d && d.decision === "skip") return ["", "Skipping"];
+  if (d && d.decision === "prepare") return ["", "Prepare asked"];
+  if (s === "input") return ["needs", needs(j).length + " to answer"];
+  if (s === "ready") return ["", "Ready"];
+  return ["", "Not prepared"];
+}
+function renderPipe() {
+  const count = Object.fromEntries(STAGES.map(([k]) => [k, 0]));
+  jobs.forEach((j) => count[stage(j)]++);
+  const total = jobs.length || 1;
+  $("pipe").innerHTML = STAGES.map(([k, label]) => `<div class="${k === "approved" ? "ok" : ""}" style="flex:${Math.max(count[k], total * 0.12)} 1 0"><b>${count[k]}</b><span>${label}</span></div>`).join("");
+  const ready = count.ready, input = count.input;
+  $("lead").textContent = jobs.length ? `${ready} ready for your approval, ${input} waiting on an answer from you, ${count.approved} approved and queued for your laptop.` : "No jobs loaded yet. Ask Claude to refresh the desk.";
+}
+function renderFilters() {
+  const opts = [["ready", "Ready"], ["input", "Needs input"], ["approved", "Approved"], ["sent", "Sent"], ["matched", "Matched"], ["all", "All"]];
+  $("filters").innerHTML = opts.map(([k, l]) => `<button class="chip" data-f="${k}" aria-pressed="${filter === k}">${l}</button>`).join("");
+}
+function renderRows() {
+  const list = jobs.filter((j) => filter === "all" || stage(j) === filter);
+  $("rows").innerHTML = list.length ? list.map((j) => {
+    const [cls, txt] = statusLabel(j);
+    return `<button class="row" data-id="${esc(j.id)}" aria-current="${current === j.id}"><span class="sc">${esc(j.score)}</span><span><span class="co">${esc(j.company)}</span><span class="ro">${esc(j.role)}</span></span><span class="tag ${cls}">${esc(txt)}</span></button>`;
+  }).join("") : `<p class="empty">Nothing here right now.</p>`;
+}
+function answerCell(j, a) {
+  const key = a.name, val = drafts[j.id]?.[key];
+  if (a.status === "answered" && a.label.toLowerCase() !== "resume" && !(val !== undefined)) return `<td class="v" data-l="Answer">${esc(a.value)}${a.value ? "" : "<span class='meta'>blank</span>"} <button class="chip" data-edit="${esc(key)}">Change</button></td>`;
+  if (a.status === "answered") return `<td class="v" data-l="Answer">${esc(a.value)}</td>`;
+  if (a.status === "set-by-form") return `<td class="v" data-l="Answer"><span class="meta">Filled in by the form</span></td>`;
+  if (a.status === "skipped-optional" && !(val !== undefined)) return `<td class="v" data-l="Answer"><span class="meta">Left blank (optional)</span> <button class="chip" data-edit="${esc(key)}">Answer</button></td>`;
+  const v = val ?? "";
+  const input = a.options && a.options.length
+    ? `<select data-key="${esc(key)}"><option value="">Choose…</option>${a.options.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+    : (/essay|why|describe|tell us|favourite|favorite/i.test(a.label) ? `<textarea data-key="${esc(key)}">${esc(v)}</textarea>` : `<input data-key="${esc(key)}" value="${esc(v)}">`);
+  return `<td class="v" data-l="Answer">${a.status === "needs-input" ? "" : `<span class="meta">${esc(a.value || "blank")}</span>`}${input}</td>`;
+}
+function renderJob() {
+  const j = jobs.find((x) => x.id === current);
+  if (!j) { $("job").innerHTML = `<p class="meta">Pick a job on the left.</p>`; return; }
+  const s = stage(j), d = decisions[j.id], miss = needs(j);
+  const changes = j.changes.length ? `<ul>${j.changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : `<p class="meta">${j.hash ? "Same as your base résumé." : "Résumé not tailored yet."}</p>`;
+  const gaps = j.gaps.length ? `<ul>${j.gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : `<p class="meta">None: every skill it asks for is in your verified experience.</p>`;
+  const flags = j.flags.length ? `<ul>${j.flags.map((f) => `<li class="${f.severity === "blocker" ? "flag" : ""}">${esc(f.text)}</li>`).join("")}</ul>` : "";
+  const rows = j.answers.map((a) => `<tr class="${a.status === "needs-input" && a.required ? "need" : ""}"><td data-l="Question">${esc(a.label)}${a.required ? " <span class='flag'>*</span>" : ""}</td>${answerCell(j, a)}</tr>`).join("");
+  const edited = Object.values(drafts[j.id] || {}).some((v) => String(v).trim());
+  const canApprove = s === "ready" && !edited && !(d && d.decision === "approve" && d.hash === j.hash);
+  let action = "";
+  if (s === "approved") action = `<span class="stamp">Approved</span><p class="note">Queued for your laptop. ${j.status === "approved" ? "" : "Claude records it next time it syncs."}</p>`;
+  else if (s === "sent") action = `<p class="note">${j.status === "needs-review" ? "The last attempt did not finish. Check your email or the employer's site, then tell Claude whether it went through." : "Already sent. It will not be sent again."}</p>`;
+  else if (!j.hash) action = `<button class="btn" data-act="prepare">Prepare this one</button><button class="btn" data-act="skip">Skip</button>`;
+  else action = `<button class="btn go" data-act="approve" ${canApprove ? "" : "disabled"}>Approve</button><button class="btn" data-act="save" ${edited ? "" : "disabled"}>Save my answers</button><button class="btn" data-act="skip">Skip</button>`;
+  const why = miss.length ? `<p class="note">${miss.length} required answer${miss.length > 1 ? "s" : ""} missing. Fill them in and save; Claude rebuilds the package for you to approve.</p>` : edited ? `<p class="note">Save your answers first. A changed package needs a fresh approval.</p>` : "";
+  const pending = d && d.decision !== "approve" ? `<p class="note">Your last choice here: ${esc(d.decision)}${d.at ? " at " + esc(new Date(d.at).toLocaleString()) : ""}. Claude applies it on the next sync.</p>` : "";
+  $("job").innerHTML = `
+    <h2>${esc(j.company)}</h2>
+    <p class="meta">${esc(j.role)}<br>${esc(j.location)}${j.term ? " · " + esc(j.term) : ""}${j.posted ? " · posted " + esc(j.posted) : ""} · <a href="${safeUrl(j.url)}" target="_blank" rel="noopener">Posting</a></p>
+    <div class="score">
+      <div><b>${esc(j.score)}</b><span>Match score of 90</span><div class="bar"><i style="width:${Math.min(100, Number(j.score) / 90 * 100)}%"></i></div></div>
+      <div><b>${j.gaps.length}</b><span>Skills left out</span></div>
+      <div><b>${j.answers.length ? j.answers.length - miss.length + " of " + j.answers.length : "—"}</b><span>Answers filled</span></div>
+    </div>
+    <h3>Why it fits</h3><ul>${j.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>${flags ? `<h3>Check these</h3>${flags}` : ""}
+    <h3>Résumé changes</h3>${changes}
+    <h3>Asked for but not on your résumé</h3>${gaps}
+    ${j.answers.length ? `<h3>Every answer that will be sent</h3><div class="scroll"><table class="stack"><thead><tr><th>Question</th><th>Answer</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    <div class="acts">${action}</div>${why}${pending}
+    ${j.hash ? `<p class="hash">Package ${esc(j.hash)}</p>` : ""}`;
+}
+function render() { renderPipe(); renderFilters(); renderRows(); renderJob(); }
+async function decide(j, data) {
+  if (!db) { $("lead").textContent = "Saving is unavailable in this view. Sign in to claude.ai and open the desk there."; return; }
+  try { await db.doc("decisions/" + j.id).set({ jobKey: j.id, at: new Date().toISOString(), ...data }); }
+  catch (e) { $("lead").textContent = "Could not save that choice: " + (e && e.message ? e.message : "unknown error"); }
+}
+function confirmApprove(j) {
+  $("dlgT").textContent = `Approve ${j.company}?`;
+  $("dlgB").innerHTML = `<p>${esc(j.role)}</p><p>This approves this exact résumé and the ${j.answers.length} answers shown, package <b>${esc(j.hash.slice(0, 12))}</b>. It is sent later from your laptop, where you finish the employer's human check.</p>`;
+  $("dlg").showModal();
+  $("dlgOk").onclick = () => { $("dlg").close(); decide(j, { decision: "approve", hash: j.hash }); };
+}
+$("dlgNo").onclick = () => $("dlg").close();
+document.addEventListener("click", (e) => {
+  const f = e.target.closest("[data-f]"); if (f) { filter = f.dataset.f; render(); return; }
+  const r = e.target.closest(".row"); if (r) { current = r.dataset.id; renderRows(); renderJob(); if (matchMedia("(max-width:820px)").matches) $("job").scrollIntoView(); return; }
+  const j = jobs.find((x) => x.id === current); if (!j) return;
+  const ed = e.target.closest("[data-edit]");
+  if (ed) { const a = j.answers.find((x) => x.name === ed.dataset.edit); drafts[j.id] = { ...(drafts[j.id] || {}), [ed.dataset.edit]: a ? String(a.value) : "" }; renderJob(); return; }
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "approve") confirmApprove(j);
+  if (act === "skip") decide(j, { decision: "skip" });
+  if (act === "prepare") decide(j, { decision: "prepare" });
+  if (act === "save") { const edits = Object.fromEntries(Object.entries(drafts[j.id] || {}).filter(([, v]) => String(v).trim())); decide(j, { decision: "edit", edits }).then(() => { delete drafts[j.id]; renderJob(); }); }
+});
+document.addEventListener("input", (e) => {
+  const k = e.target.dataset?.key; if (!k || !current) return;
+  drafts[current] = { ...(drafts[current] || {}), [k]: e.target.value };
+  const b = document.querySelector('[data-act="save"]'); if (b) b.disabled = !Object.values(drafts[current]).some((v) => String(v).trim());
+  const a = document.querySelector('[data-act="approve"]'); if (a) a.disabled = true;
+});
+render();
+const timer = setTimeout(() => { if (!jobs.length) $("lead").textContent = "Still waiting for your saved applications. If this stays, reopen the desk on claude.ai while signed in."; }, 10000);
+(async () => {
+  db = await window.claude?.use?.("db");
+  if (!db) { clearTimeout(timer); $("lead").textContent = "Your saved applications load when you open this desk on claude.ai while signed in."; return; }
+  db.collection("jobs").onSnapshot((snap) => {
+    clearTimeout(timer);
+    jobs = snap.docs.map((d) => d.data()).filter((j) => j && j.id).map((j) => ({ reasons: [], flags: [], changes: [], gaps: [], answers: [], ...j })).sort((a, b) => b.score - a.score);
+    if (!current || !jobs.some((j) => j.id === current)) current = (jobs.find((j) => stage(j) === filter) || jobs[0] || {}).id || null;
+    render();
+  }, (err) => { clearTimeout(timer); $("lead").textContent = "Could not load applications: " + (err && err.message ? err.message : "unknown error"); });
+  db.collection("decisions").onSnapshot((snap) => {
+    decisions = {}; snap.docs.forEach((d) => { const v = d.data(); if (v && v.jobKey) decisions[v.jobKey] = v; });
+    render();
+  }, () => {});
+})();
+}
+</script>
+</body>
+</html>

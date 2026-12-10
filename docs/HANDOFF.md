@@ -139,3 +139,12 @@ the Lyft résumé and review) is not in Git and disappears with the container. I
   or C++" lists alternatives but each unverified one is still flagged as a gap.
 - Cloud environment `resume-application-assistant` allows: interninsider.me (unused by code), Greenhouse
   (boards-api, boards, job-boards, two CDNs, geocoder), Lever, Ashby.
+
+### 2026-12-10: review dashboard
+- Published the private "Application desk" artifact (slug `93e26d30-6bde-4736-b3b4-7ecbca1356dd`). db rules: `jobs` and
+  `decisions` readable by viewers, writable by the owner only. 25 jobs loaded (all 7 packages + 18 matches scoring 55+).
+- New CLI: `dashboard export` / `dashboard apply <decisions.json>` (see README "Review dashboard").
+- Each session: read `decisions` first, run `dashboard apply`, re-prepare edited jobs, export and reload `jobs`.
+- The candidate asked us to log in to Intern Insider to read their history and résumé: declined (ToS, no stored passwords).
+  Asked them to download/paste their current résumé and profile instead; new facts go into `src/fixtures/profile.ts` only
+  after they confirm each one. Still pending: details of the CMPUT 301 Android/database project.
